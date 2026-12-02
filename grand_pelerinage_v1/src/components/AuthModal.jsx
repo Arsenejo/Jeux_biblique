@@ -202,6 +202,18 @@ export function AuthModal({ isOpen, onClose, onAuthSuccess, onPlayAsGuest, notif
               <span>Continuer avec Google</span>
             </button>
 
+            <div style={{ textAlign: "center", marginTop: 6, marginBottom: 4 }}>
+              <button
+                type="button"
+                className="auth-play-fallback-link"
+                style={{ fontSize: 12 }}
+                onClick={() => handleGoogleLogin(true)}
+                title="Utiliser la connexion Google en pleine page si les fenêtres popup sont bloquées (Brave, Safari, mobile)"
+              >
+                Fenêtre bloquée (Brave / mobile) ? Connexion Google directe ➔
+              </button>
+            </div>
+
             <div className="auth-separator">
               <div className="sep-line" />
               <span>ou par adresse e-mail</span>

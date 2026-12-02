@@ -27,6 +27,7 @@ const BYPASS_HOSTS = [
 
 // 1. Installation : Pré-mise en cache des ressources critiques + bundles Vite injectés
 self.addEventListener("install", (event) => {
+  self.skipWaiting();
   event.waitUntil(
     caches.open(CACHE_NAME).then((cache) => cache.addAll(PRECACHE_ASSETS)).catch(() => {})
   );
