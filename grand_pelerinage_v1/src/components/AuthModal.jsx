@@ -31,13 +31,17 @@ export function AuthModal({ isOpen, onClose, onAuthSuccess, onPlayAsGuest, notif
 
   if (!isOpen) return null;
 
-  const handleGoogleLogin = async () => {
+  const handleGoogleLogin = async (preferRedirect = false) => {
     setError("");
     setSuccessMsg("");
     setLoading(true);
     try {
-      // Ouvre impérativement le vrai sélecteur de compte Google
-      const res = await loginWithGoogle();
+      // Ouvre le vrai sélecteur Google (popup ou redirection directe si Brave/mobile bloque la popup)
+      const res = await loginWithGoogle({ preferRedirect });
+      if (res?.redirected) {
+        setSuccessMsg("Redirection sécurisée vers Google en cours…");
+        return;
+      }
       if (res?.user) {
         if (notify) {
           notify(`Bienvenue, ${res.user.displayName || "Pèlerin"} ! Ton pèlerinage est synchronisé dans la base commune ✨`);
@@ -46,7 +50,7 @@ export function AuthModal({ isOpen, onClose, onAuthSuccess, onPlayAsGuest, notif
         onClose();
       }
     } catch (err) {
-      setError(translateAuthError(err));
+      setError(err?.isTranslated ? err.message : translateAuthError(err));
     } finally {
       setLoading(false);
     }
@@ -173,7 +177,7 @@ export function AuthModal({ isOpen, onClose, onAuthSuccess, onPlayAsGuest, notif
             <button
               type="button"
               className="google-auth-button-refined"
-              onClick={handleGoogleLogin}
+              onClick={() => handleGoogleLogin(false)}
               disabled={loading}
               title="Connexion instantanée avec votre compte Google"
             >
@@ -213,13 +217,25 @@ export function AuthModal({ isOpen, onClose, onAuthSuccess, onPlayAsGuest, notif
               <AlertCircle size={17} className="alert-icon" />
               <span>{error}</span>
             </div>
-            <button
-              type="button"
-              className="auth-play-fallback-link"
-              onClick={onPlayAsGuest || onClose}
-            >
-              Jouer directement sur cet appareil ➔
-            </button>
+            <div style={{ display: "flex", flexWrap: "wrap", gap: 10, marginTop: 6 }}>
+              {mode !== "forgot" && (
+                <button
+                  type="button"
+                  className="auth-play-fallback-link"
+                  onClick={() => handleGoogleLogin(true)}
+                  disabled={loading}
+                >
+                  Connexion Google sans popup (redirection) ➔
+                </button>
+              )}
+              <button
+                type="button"
+                className="auth-play-fallback-link"
+                onClick={onPlayAsGuest || onClose}
+              >
+                Jouer directement sur cet appareil ➔
+              </button>
+            </div>
           </div>
         )}
 

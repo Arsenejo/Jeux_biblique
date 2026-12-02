@@ -62,3 +62,4 @@ export function useAccessibleModal(isOpen, onClose) {
 
   return containerRef;
 }
+

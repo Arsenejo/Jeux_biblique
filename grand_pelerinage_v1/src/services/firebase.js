@@ -5,6 +5,8 @@ import {
   onAuthStateChanged,
   GoogleAuthProvider,
   signInWithPopup,
+  signInWithRedirect,
+  getRedirectResult,
   createUserWithEmailAndPassword,
   signInWithEmailAndPassword,
   signOut,
@@ -140,6 +142,18 @@ export async function initPelerinAuth(onUserReady) {
   }
 
   try {
+    // Finaliser automatiquement un retour de redirection Google (Brave Shields / mobile Safari / WebView)
+    getRedirectResult(auth)
+      .then((redirectRes) => {
+        if (redirectRes?.user) {
+          try {
+            localStorage.setItem("pelerinage_welcomed", "true");
+          } catch {}
+          finalizeGoogleUserProfile(redirectRes.user).catch(() => {});
+        }
+      })
+      .catch(() => {});
+
     const unsub = onAuthStateChanged(auth, async (user) => {
       if (user && !user.isAnonymous) {
         onUserReady(user, "cloud");
@@ -247,8 +261,22 @@ export async function reservePelerinPseudo(uid, newPseudo, oldPseudo = null) {
  */
 export function translateAuthError(err) {
   if (!err) return "Une difficulté est survenue. Tu peux continuer à jouer sur cet appareil.";
+  if (typeof err === "object" && err.isTranslated && err.message) {
+    return err.message;
+  }
   const code = (typeof err === "object" && err.code ? err.code : "").toLowerCase();
   const rawMsg = (typeof err === "object" && err.message ? err.message : String(err)).toLowerCase();
+
+  // Ne jamais écraser un message utilisateur français déjà traduit (évite la double traduction)
+  if (
+    !code &&
+    typeof err === "object" &&
+    typeof err.message === "string" &&
+    err.message.length > 15 &&
+    !/firebase|api|key|auth\/|token|400|401|403|404|500|script|server|bad request|identitytoolkit|err_|exception|typeerror|referenceerror|network|storage|failed to fetch|cors|csp/i.test(rawMsg)
+  ) {
+    return err.message;
+  }
 
   // Codes spécifiques Firebase Authentication traduits en langage joueur
   if (code.includes("invalid-email") || rawMsg.includes("invalid-email")) {
@@ -267,10 +295,19 @@ export function translateAuthError(err) {
     return "Le mot de passe doit comporter au moins 6 caractères pour protéger tes progrès.";
   }
   if (code.includes("popup-closed") || rawMsg.includes("popup-closed")) {
-    return "La fenêtre de connexion a été refermée. Réessaie quand tu le souhaites.";
+    return "La fenêtre de connexion Google a été refermée avant la fin. Tu peux réessayer ou utiliser la connexion sans popup.";
+  }
+  if (code.includes("cancelled-popup-request") || rawMsg.includes("cancelled-popup-request")) {
+    return "Une fenêtre de connexion Google était déjà ouverte. Réessaie ou utilise la connexion sans popup.";
   }
   if (code.includes("popup-blocked") || rawMsg.includes("popup-blocked")) {
-    return "La fenêtre de connexion a été bloquée par ton navigateur. Autorise les popups pour continuer.";
+    return "La fenêtre de connexion Google a été bloquée par ton navigateur (ou Brave Shields). Clique sur « Connexion Google sans popup » ci-dessous.";
+  }
+  if (code.includes("account-exists-with-different-credential") || rawMsg.includes("account-exists-with-different-credential")) {
+    return "Un compte existe déjà avec cette adresse e-mail. Connecte-toi par e-mail et mot de passe.";
+  }
+  if (code.includes("web-storage-unsupported") || rawMsg.includes("missing initial state") || rawMsg.includes("storage")) {
+    return "Les cookies/stockage tiers sont bloqués par ton navigateur (ex. Brave Shields). Essaie la connexion sans popup ou désactive le bouclier sur ce site.";
   }
   if (code.includes("too-many-requests") || rawMsg.includes("too-many-requests")) {
     return "Plusieurs tentatives consécutives ont eu lieu. Patiente quelques secondes avant de réessayer.";
@@ -305,39 +342,24 @@ export function translateAuthError(err) {
   return "Une difficulté est survenue. N'hésite pas à continuer à jouer sur cet appareil !";
 }
 
-/**
- * Connexion réelle avec un compte Google (Ouvre impérativement le sélecteur de compte)
- * ZÉRO SIMULATION : Si l'utilisateur clique, la vraie popup de sélection Google s'ouvre !
- */
-export async function loginWithGoogle() {
-  const { auth, db } = getFirebaseServices();
-  if (!auth) {
-    throw new Error("Le service de connexion en ligne est momentanément indisponible. Continue en mode local !");
-  }
-
-  const provider = new GoogleAuthProvider();
-  // Force l'affichage de l'écran de sélection de compte Google
-  provider.setCustomParameters({ prompt: "select_account" });
-
+async function finalizeGoogleUserProfile(user) {
+  if (!user || !user.uid) return;
   try {
-    const result = await signInWithPopup(auth, provider);
-    const user = result.user;
-
     const existingCloud = await loadPelerinProfile(user.uid);
     let chosenPseudo = (existingCloud?.profileName || user.displayName || "Pèlerin Google").trim();
+    if (chosenPseudo.length < 2) chosenPseudo = `Pèlerin ${user.uid.slice(0, 4)}`;
 
-    // Vérification d'unicité du nom pour le nouveau pèlerin Google
     if (!existingCloud || !existingCloud.profileName) {
-      const avail = await checkIsPseudoAvailable(chosenPseudo, user.uid);
-      if (!avail.available) {
-        // En cas de conflit de prénom avec un autre joueur, suffixer discrètement pour garantir l'unicité
-        chosenPseudo = `${chosenPseudo} ${user.uid.slice(0, 4)}`;
-      }
-      await reservePelerinPseudo(user.uid, chosenPseudo);
+      try {
+        const avail = await checkIsPseudoAvailable(chosenPseudo, user.uid);
+        if (!avail.available) {
+          chosenPseudo = `${chosenPseudo} ${user.uid.slice(0, 4)}`;
+        }
+        await reservePelerinPseudo(user.uid, chosenPseudo);
+      } catch {}
 
       await syncPelerinProfile(user.uid, {
         profileName: chosenPseudo,
-        email: user.email,
         authProvider: "google"
       });
     }
@@ -346,10 +368,58 @@ export async function loginWithGoogle() {
       sendWelcomeEmail(user.email, chosenPseudo).catch(() => {});
       await syncPelerinProfile(user.uid, { welcomeSent: true });
     }
+  } catch {}
+}
 
+/**
+ * Connexion réelle avec un compte Google (popup avec repli automatique en redirection si popup/shields bloquent).
+ * ZÉRO SIMULATION : authentification Google / Firebase réelle uniquement.
+ */
+export async function loginWithGoogle({ preferRedirect = false } = {}) {
+  const { auth } = getFirebaseServices();
+  if (!auth) {
+    const err = new Error("Le service de connexion en ligne est momentanément indisponible. Continue en mode local !");
+    err.isTranslated = true;
+    throw err;
+  }
+
+  const provider = new GoogleAuthProvider();
+  provider.setCustomParameters({ prompt: "select_account" });
+
+  if (preferRedirect) {
+    try {
+      await signInWithRedirect(auth, provider);
+      return { success: true, redirected: true };
+    } catch (err) {
+      const wrapped = new Error(translateAuthError(err));
+      wrapped.isTranslated = true;
+      wrapped.code = err?.code;
+      throw wrapped;
+    }
+  }
+
+  try {
+    const result = await signInWithPopup(auth, provider);
+    const user = result.user;
+    // Synchronisation profil non bloquante : une erreur secondaire ne doit jamais annuler la connexion Google réussie
+    await finalizeGoogleUserProfile(user);
     return { success: true, user };
   } catch (err) {
-    throw new Error(translateAuthError(err));
+    const code = String(err?.code || "").toLowerCase();
+    const shouldFallbackRedirect =
+      code.includes("popup-blocked") ||
+      code.includes("operation-not-supported-in-this-environment") ||
+      code.includes("internal-error");
+    if (shouldFallbackRedirect && typeof window !== "undefined") {
+      try {
+        await signInWithRedirect(auth, provider);
+        return { success: true, redirected: true };
+      } catch {}
+    }
+    const wrapped = new Error(translateAuthError(err));
+    wrapped.isTranslated = true;
+    wrapped.code = err?.code;
+    throw wrapped;
   }
 }
 
@@ -404,7 +474,10 @@ export async function registerWithEmailPassword(email, password, displayName) {
 
     return { success: true, user };
   } catch (err) {
-    throw new Error(translateAuthError(err));
+    const wrapped = new Error(translateAuthError(err));
+    wrapped.isTranslated = true;
+    wrapped.code = err?.code;
+    throw wrapped;
   }
 }
 
@@ -413,19 +486,26 @@ export async function registerWithEmailPassword(email, password, displayName) {
  */
 export async function loginWithEmailPassword(email, password) {
   if (!email || !password) {
-    throw new Error("Veuillez remplir votre e-mail et votre mot de passe.");
+    const err = new Error("Veuillez remplir votre e-mail et votre mot de passe.");
+    err.isTranslated = true;
+    throw err;
   }
 
   const { auth } = getFirebaseServices();
   if (!auth) {
-    throw new Error("Le service de connexion en ligne est momentanément indisponible. Continue en mode local !");
+    const err = new Error("Le service de connexion en ligne est momentanément indisponible. Continue en mode local !");
+    err.isTranslated = true;
+    throw err;
   }
 
   try {
     const cred = await signInWithEmailAndPassword(auth, email.trim(), password);
     return { success: true, user: cred.user };
   } catch (err) {
-    throw new Error(translateAuthError(err));
+    const wrapped = new Error(translateAuthError(err));
+    wrapped.isTranslated = true;
+    wrapped.code = err?.code;
+    throw wrapped;
   }
 }
 
@@ -463,7 +543,10 @@ export async function sendPelerinPasswordReset(email) {
     await sendPasswordResetEmail(auth, email.trim());
     return { success: true };
   } catch (err) {
-    throw new Error(translateAuthError(err));
+    const wrapped = new Error(translateAuthError(err));
+    wrapped.isTranslated = true;
+    wrapped.code = err?.code;
+    throw wrapped;
   }
 }
 

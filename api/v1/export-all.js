@@ -11,3 +11,4 @@ module.exports = function exportAllHoneypot(req, res) {
   res.setHeader("X-Content-Type-Options", "nosniff");
   res.status(403).json({ success: false, error: "Accès interdit." });
 };
+

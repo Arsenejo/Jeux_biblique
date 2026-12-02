@@ -208,13 +208,15 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
 
 /* TOPBAR */
 .topbar {
-  height: 72px;
-  background: rgba(255, 255, 255, 0.92);
+  min-height: 64px;
+  height: auto;
+  background: rgba(255, 255, 255, 0.94);
   border-bottom: 1px solid var(--line);
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 0 4%;
+  gap: 10px;
+  padding: 8px 20px;
   position: sticky;
   top: 0;
   z-index: 20;
@@ -222,11 +224,28 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
   width: 100%;
   max-width: 100%;
   box-sizing: border-box;
+  overflow: hidden;
 }
-.breadcrumb, .top-actions, .profile-chip { display: flex; align-items: center; gap: 9px; }
-.breadcrumb { font-size: 12px; color: #8b9bab; }
-.breadcrumb b { color: #25445f; }
-.top-actions { gap: 14px; }
+.breadcrumb, .top-actions, .profile-chip { display: flex; align-items: center; gap: 8px; }
+.breadcrumb { font-size: 12.5px; color: var(--muted); white-space: nowrap; flex-shrink: 0; min-width: 0; }
+.breadcrumb b { color: #25445f; font-size: 14px; }
+.top-actions { gap: 8px; flex-wrap: nowrap; min-width: 0; justify-content: flex-end; }
+.top-actions > button,
+.network-badge,
+.pwa-topbar-install-btn,
+.invite-badge-btn,
+.lampes-badge,
+.user-auth-badge,
+.profile-chip {
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.sidebar {
+  scrollbar-width: none;
+}
+.sidebar::-webkit-scrollbar {
+  display: none;
+}
 .icon-button {
   width: 40px;
   height: 40px;
@@ -6599,13 +6618,18 @@ body.reduced-motion-user *::after {
   box-shadow: 0 2px 6px rgba(185, 28, 28, 0.45);
 }
 
-/* Cibles tactiles conformes WCAG 2.5.5 (>= 44x44px) */
-.icon-button,
+/* Cibles tactiles conformes WCAG 2.5.5 (>= 44x44px sur modales et bureau) */
 .modal-close,
 .icon-close,
 .modal-close-btn {
   min-width: 44px;
   min-height: 44px;
+}
+@media (min-width: 961px) {
+  .icon-button {
+    min-width: 40px;
+    min-height: 40px;
+  }
 }
 
 .card {
@@ -6997,9 +7021,27 @@ body.night-mode .option-btn {
   }
 }
 
+@media (max-width: 1360px) {
+  .hide-wide-only,
+  .topbar .profile-chip,
+  .topbar .icon-button.hide-mobile {
+    display: none !important;
+  }
+}
+
 @media (max-width: 1180px) {
   .main-content {
     max-width: calc(100vw - 210px);
+  }
+  .hide-compact,
+  .breadcrumb .hide-mobile {
+    display: none !important;
+  }
+  .topbar {
+    padding: 8px 14px;
+  }
+  .top-actions {
+    gap: 6px;
   }
   .celestial-league-card {
     flex-wrap: wrap;
@@ -7007,17 +7049,77 @@ body.night-mode .option-btn {
   }
 }
 
-@media (max-width: 800px) {
+@media (max-width: 960px) {
+  .sidebar {
+    display: none !important;
+  }
+  .main-content {
+    margin-left: 0 !important;
+    width: 100% !important;
+    max-width: 100vw !important;
+    overflow-x: hidden;
+    padding-bottom: calc(76px + env(safe-area-inset-bottom, 0px));
+  }
+  .bottom-nav {
+    display: flex !important;
+    height: calc(64px + env(safe-area-inset-bottom, 0px));
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+    width: 100%;
+    max-width: 100vw;
+  }
   .topbar {
-    height: auto;
     min-height: 56px;
-    padding: 6px 10px;
-    flex-wrap: wrap;
-    row-gap: 6px;
+    height: auto;
+    padding: 6px 12px;
+    flex-wrap: nowrap;
+    gap: 8px;
   }
   .top-actions {
-    flex-wrap: wrap;
+    gap: 6px;
+    flex-wrap: nowrap;
     justify-content: flex-end;
+  }
+  .hide-compact,
+  .hide-mobile {
+    display: none !important;
+  }
+  .icon-button {
+    width: 36px;
+    height: 36px;
+    min-width: 36px;
+    min-height: 36px;
+    border-radius: 10px;
+  }
+  .network-badge,
+  .pwa-topbar-install-btn,
+  .invite-badge-btn,
+  .lampes-badge,
+  .user-auth-badge {
+    padding: 6px 9px;
+    font-size: 12px;
+    border-radius: 10px;
+    gap: 5px;
+  }
+  .page {
+    padding: 18px 14px calc(24px + env(safe-area-inset-bottom, 0px));
+    max-width: 100vw;
+    box-sizing: border-box;
+  }
+  .bible-layout,
+  .fraternite-grid,
+  .profile-layout,
+  .below-path {
+    grid-template-columns: 1fr;
+  }
+  .toast {
+    bottom: calc(76px + env(safe-area-inset-bottom, 0px));
+  }
+}
+
+@media (max-width: 800px) {
+  .topbar {
+    min-height: 54px;
+    padding: 6px 10px;
   }
   .leitner-stats-row {
     grid-template-columns: repeat(auto-fit, minmax(min(100%, 92px), 1fr));
@@ -7044,6 +7146,72 @@ body.night-mode .option-btn {
   .exercise-buttons button {
     flex: 1 1 140px;
     justify-content: center;
+  }
+}
+
+@media (max-width: 480px) {
+  .topbar {
+    padding: 6px 8px;
+    gap: 4px;
+  }
+  .top-actions {
+    gap: 4px;
+  }
+  .icon-button {
+    width: 34px;
+    height: 34px;
+    min-width: 34px;
+    min-height: 34px;
+  }
+  .network-badge,
+  .pwa-topbar-install-btn,
+  .invite-badge-btn,
+  .lampes-badge,
+  .user-auth-badge {
+    padding: 5px 7px;
+    font-size: 11px;
+    gap: 4px;
+  }
+  .auth-badge-name {
+    max-width: 68px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+}
+
+@media (max-width: 360px) {
+  .network-badge {
+    display: none;
+  }
+  .icon-button {
+    width: 32px;
+    height: 32px;
+    min-width: 32px;
+    min-height: 32px;
+  }
+  .auth-badge-name {
+    max-width: 56px;
+  }
+}
+
+@media (max-height: 820px) and (min-width: 961px) {
+  .sidebar {
+    padding: 16px 14px;
+  }
+  .brand {
+    margin-bottom: 14px;
+  }
+  .nav-link {
+    padding: 9px 12px;
+    font-size: 13px;
+  }
+  .side-verse {
+    padding: 8px 10px;
+    font-size: 11px;
+  }
+  .sidebar-church-ownership {
+    margin-top: 6px;
+    padding: 8px;
   }
 }
 

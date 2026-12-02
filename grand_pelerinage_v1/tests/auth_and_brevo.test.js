@@ -62,7 +62,28 @@ test("Auth: Traduction claire des erreurs en français sans jargon technique", (
   );
   assert.equal(
     translateAuthError({ code: "auth/popup-closed-by-user" }),
-    "La fenêtre de connexion a été refermée. Réessaie quand tu le souhaites."
+    "La fenêtre de connexion Google a été refermée avant la fin. Tu peux réessayer ou utiliser la connexion sans popup."
+  );
+  assert.ok(
+    translateAuthError({ code: "auth/popup-blocked" }).includes("sans popup"),
+    "auth/popup-blocked doit guider vers la connexion Google sans popup"
+  );
+  assert.ok(
+    translateAuthError({ code: "auth/cancelled-popup-request" }).includes("déjà ouverte")
+  );
+  assert.ok(
+    translateAuthError({ code: "auth/web-storage-unsupported" }).includes("Brave Shields")
+  );
+  // Idempotence : une double traduction ne doit JAMAIS écraser un message déjà traduit
+  const firstMsg = translateAuthError({ code: "auth/popup-blocked" });
+  const wrappedErr = new Error(firstMsg);
+  wrappedErr.isTranslated = true;
+  assert.equal(translateAuthError(wrappedErr), firstMsg);
+  assert.equal(translateAuthError(new Error(firstMsg)), firstMsg);
+  // Filtrage strict d'une erreur technique brute sans code
+  assert.equal(
+    translateAuthError(new Error("bad request 400 from server")),
+    "La synchronisation en ligne est momentanément indisponible. Tu peux continuer ton aventure immédiatement en mode local !"
   );
   assert.equal(
     translateAuthError({ code: "auth/api-key-not-valid" }),
@@ -107,6 +128,29 @@ test("Unicité Joueurs: Normalisation stricte et rejet des noms réservés", asy
 test("Sécurité & Unicité: Aucune simulation factice de session lors d'erreur Google", async () => {
   // Vérifie que isFirebaseCloudActive() est opérationnel avec la configuration
   assert.equal(isFirebaseCloudActive(), true, "La configuration Firebase doit être active sans faux blocage");
+
+  // Vérifie le repli redirect Google dans AuthModal, les en-têtes Google OAuth dans vercel.json et le bypass fonts dans sw.js
+  const authModalSrc = fs.readFileSync(path.join(rootDir, "src", "components", "AuthModal.jsx"), "utf8");
+  assert.ok(authModalSrc.includes("handleGoogleLogin(true)"), "AuthModal doit proposer le repli Google sans popup (redirection)");
+
+  const firebaseSrc = fs.readFileSync(path.join(rootDir, "src", "services", "firebase.js"), "utf8");
+  assert.ok(firebaseSrc.includes("signInWithRedirect") && firebaseSrc.includes("getRedirectResult"), "firebase.js doit gérer signInWithRedirect et getRedirectResult");
+
+  const swSrc = fs.readFileSync(path.join(rootDir, "public", "sw.js"), "utf8");
+  assert.ok(swSrc.includes("fonts.gstatic.com") && swSrc.includes("fonts.googleapis.com"), "sw.js doit contourner Google Fonts pour éviter tout 503 Offline");
+
+  const vercelCfg = JSON.parse(fs.readFileSync(path.join(rootDir, "vercel.json"), "utf8"));
+  const rootVercelCfg = JSON.parse(fs.readFileSync(path.join(rootDir, "..", "vercel.json"), "utf8"));
+  for (const cfg of [vercelCfg, rootVercelCfg]) {
+    const hdrs = cfg.headers[0].headers;
+    const coop = hdrs.find((h) => h.key === "Cross-Origin-Opener-Policy");
+    const xfo = hdrs.find((h) => h.key === "X-Frame-Options");
+    const csp = hdrs.find((h) => h.key === "Content-Security-Policy");
+    assert.equal(coop?.value, "same-origin-allow-popups");
+    assert.equal(xfo?.value, "SAMEORIGIN");
+    assert.ok(csp?.value.includes("https://accounts.google.com"));
+    assert.ok(csp?.value.includes("https://fonts.gstatic.com"));
+  }
 });
 
 // =========================================================================

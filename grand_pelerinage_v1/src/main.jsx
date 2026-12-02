@@ -1712,10 +1712,9 @@ function App() {
                 }
               }}
               title={isOnline ? "En ligne · Synchronisé avec la base commune" : "Hors ligne · Progrès conservés localement"}
-              style={{ background: "none", border: "none", cursor: "pointer", font: "inherit", padding: 0 }}
             >
               {isOnline ? <Wifi size={14} /> : <WifiOff size={14} />}
-              <span className="hide-mobile">{isOnline ? "En ligne" : "Hors ligne"}</span>
+              <span className="hide-wide-only">{isOnline ? "En ligne" : "Hors ligne"}</span>
             </button>
 
             {/* BOUTON INSTALLER PWA */}
@@ -1727,7 +1726,7 @@ function App() {
                 title="Installer Le Grand Pèlerinage sur votre appareil (PWA)"
               >
                 <Download size={14} />
-                <span className="hide-mobile">Installer PWA</span>
+                <span className="hide-compact">Installer</span>
               </button>
             )}
 
@@ -1748,7 +1747,7 @@ function App() {
               title="Je retiens la Parole — Mes Versets à Retenir (4 étapes)"
             >
               <Leaf size={15} />
-              <span className="hide-mobile">Versets{memorizationStats.dueCount > 0 ? ` (${memorizationStats.dueCount})` : ""}</span>
+              <span className="hide-compact">Versets{memorizationStats.dueCount > 0 ? ` (${memorizationStats.dueCount})` : ""}</span>
             </button>
 
             <button
@@ -1781,7 +1780,7 @@ function App() {
               title="Inviter un ami ou partager ton score"
             >
               <UserPlus size={15} />
-              <span className="hide-mobile">Inviter</span>
+              <span className="hide-compact">Inviter</span>
             </button>
 
             {/* LAMPES DE FOI (VIES / VIGILANCE) */}

@@ -19,6 +19,8 @@ const BYPASS_HOSTS = [
   "fcmregistrations.googleapis.com",
   "accounts.google.com",
   "apis.google.com",
+  "fonts.googleapis.com",
+  "fonts.gstatic.com",
   "api.brevo.com",
   "chrome-extension"
 ];
