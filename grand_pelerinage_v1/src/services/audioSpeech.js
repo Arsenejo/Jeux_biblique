@@ -9,33 +9,90 @@ function isHapticEnabled() {
   return loadAccessibilityPrefs().hapticEnabled !== false;
 }
 
+let cachedVoices = [];
+let speechCancelled = false;
+
+function resolveFrenchVoice() {
+  if (typeof window === "undefined" || !("speechSynthesis" in window)) return null;
+  const live = window.speechSynthesis.getVoices?.() || [];
+  if (live.length > 0) cachedVoices = live;
+  return cachedVoices.find((v) => v.lang?.startsWith("fr") || v.lang?.includes("FR")) || null;
+}
+
+if (typeof window !== "undefined" && "speechSynthesis" in window && typeof window.speechSynthesis.addEventListener === "function") {
+  window.speechSynthesis.addEventListener("voiceschanged", () => {
+    cachedVoices = window.speechSynthesis.getVoices?.() || [];
+  });
+}
+
+function splitIntoSpeechChunks(cleanText, maxLen = 180) {
+  if (cleanText.length <= maxLen) return [cleanText];
+  const sentences = cleanText.split(/(?<=[.!?;:])\s+/).filter(Boolean);
+  const chunks = [];
+  let current = "";
+  for (const s of sentences) {
+    if ((current + " " + s).trim().length <= maxLen) {
+      current = (current + " " + s).trim();
+    } else {
+      if (current) chunks.push(current);
+      if (s.length <= maxLen) {
+        current = s;
+      } else {
+        for (let i = 0; i < s.length; i += maxLen) {
+          chunks.push(s.slice(i, i + maxLen).trim());
+        }
+        current = "";
+      }
+    }
+  }
+  if (current) chunks.push(current);
+  return chunks.length ? chunks : [cleanText];
+}
+
 export function playSpeech(text, onStart, onEnd) {
-  if (typeof window === "undefined" || !("speechSynthesis" in window)) {
+  if (!isSoundEnabled()) {
+    return false;
+  }
+  if (typeof window === "undefined" || !("speechSynthesis" in window) || typeof SpeechSynthesisUtterance === "undefined") {
     return false;
   }
 
   try {
+    speechCancelled = false;
     window.speechSynthesis.cancel(); // Annule toute lecture en cours
 
-    const cleanText = text.replace(/[«»*#]/g, "").trim();
-    const utterance = new SpeechSynthesisUtterance(cleanText);
+    const cleanText = String(text || "").replace(/[«»*#]/g, "").trim();
+    if (!cleanText) return false;
 
-    // Sélectionner une voix française si disponible
-    const voices = window.speechSynthesis.getVoices();
-    const frVoice = voices.find((v) => v.lang.startsWith("fr") || v.lang.includes("FR"));
-    if (frVoice) {
-      utterance.voice = frVoice;
-    }
+    const chunks = splitIntoSpeechChunks(cleanText, 180);
+    const frVoice = resolveFrenchVoice();
 
-    utterance.lang = "fr-FR";
-    utterance.rate = 0.88; // Rythme posé et propice à la méditation
-    utterance.pitch = 1.0;
+    const speakChunk = (idx) => {
+      if (speechCancelled || idx >= chunks.length) {
+        if (onEnd) onEnd();
+        return;
+      }
+      const utterance = new SpeechSynthesisUtterance(chunks[idx]);
+      if (frVoice) utterance.voice = frVoice;
+      utterance.lang = "fr-FR";
+      utterance.rate = 0.88; // Rythme posé et propice à la méditation
+      utterance.pitch = 1.0;
 
-    if (onStart) utterance.onstart = onStart;
-    if (onEnd) utterance.onend = onEnd;
-    utterance.onerror = () => { if (onEnd) onEnd(); };
+      if (idx === 0 && onStart) utterance.onstart = onStart;
+      utterance.onend = () => {
+        if (!speechCancelled && idx + 1 < chunks.length) {
+          speakChunk(idx + 1);
+        } else if (onEnd) {
+          onEnd();
+        }
+      };
+      utterance.onerror = () => {
+        if (onEnd) onEnd();
+      };
+      window.speechSynthesis.speak(utterance);
+    };
 
-    window.speechSynthesis.speak(utterance);
+    speakChunk(0);
     return true;
   } catch (e) {
     console.warn("Synthèse vocale indisponible :", e);
@@ -44,6 +101,7 @@ export function playSpeech(text, onStart, onEnd) {
 }
 
 export function stopSpeech() {
+  speechCancelled = true;
   if (typeof window !== "undefined" && "speechSynthesis" in window) {
     window.speechSynthesis.cancel();
   }

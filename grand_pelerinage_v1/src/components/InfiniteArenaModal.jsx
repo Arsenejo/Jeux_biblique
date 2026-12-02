@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useMemo } from "react";
 import { X, Flame, Zap, Award, Sparkles, ArrowRight, RotateCcw, CheckCircle, AlertCircle, ShieldCheck } from "lucide-react";
 import { generateArenaQuestion, getComboTier } from "../services/infiniteQuizEngine.js";
+import { useAccessibleModal } from "../hooks/useAccessibleModal.js";
 
 export function InfiniteArenaModal({
   isOpen,
@@ -21,6 +22,7 @@ export function InfiniteArenaModal({
   const [selectedOption, setSelectedOption] = useState(null);
   const [feedback, setFeedback] = useState(null);
   const [isCashingOut, setIsCashingOut] = useState(false);
+  const modalRef = useAccessibleModal(Boolean(isOpen), onClose);
 
   // Initialisation ou renouvellement de question
   useEffect(() => {
@@ -107,8 +109,15 @@ export function InfiniteArenaModal({
   };
 
   return (
-    <div className="modal-backdrop arena-modal-backdrop" onClick={onClose} role="dialog" aria-modal="true">
-      <div className="modal-panel arena-modal-panel" onClick={(e) => e.stopPropagation()}>
+    <div className="modal-backdrop arena-modal-backdrop" onClick={onClose}>
+      <div
+        ref={modalRef}
+        className="modal-panel arena-modal-panel"
+        role="dialog"
+        aria-modal="true"
+        aria-label="Arène de la Foi"
+        onClick={(e) => e.stopPropagation()}
+      >
         {/* ÉCRAN DE RÉCAPITULATIF FINAL LORS DE L'ENCAISSEMENT */}
         {isCashingOut ? (
           <div className="arena-cashout-screen">

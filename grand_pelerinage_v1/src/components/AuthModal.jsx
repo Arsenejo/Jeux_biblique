@@ -11,6 +11,7 @@ import {
   checkIsPseudoAvailable,
   translateAuthError
 } from "../services/firebase";
+import { useAccessibleModal } from "../hooks/useAccessibleModal.js";
 
 /**
  * Modale d'authentification et de synchronisation réelle du pèlerin
@@ -26,6 +27,7 @@ export function AuthModal({ isOpen, onClose, onAuthSuccess, onPlayAsGuest, notif
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [successMsg, setSuccessMsg] = useState("");
+  const modalRef = useAccessibleModal(Boolean(isOpen), onClose);
 
   if (!isOpen) return null;
 
@@ -115,9 +117,13 @@ export function AuthModal({ isOpen, onClose, onAuthSuccess, onPlayAsGuest, notif
   };
 
   return (
-    <div className="modal-overlay" onClick={onClose} role="dialog" aria-modal="true">
+    <div className="modal-overlay" onClick={onClose}>
       <div
+        ref={modalRef}
         className="modal-card auth-modal-card"
+        role="dialog"
+        aria-modal="true"
+        aria-label="Authentification du pèlerin"
         onClick={(e) => e.stopPropagation()}
       >
         <button

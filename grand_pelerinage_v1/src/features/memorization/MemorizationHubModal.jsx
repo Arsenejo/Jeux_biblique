@@ -9,6 +9,7 @@ import {
   getMemorizationDashboardStats
 } from "../../services/memorizationEngine.js";
 import { speakFrench, playSfx } from "../../services/audioSpeech.js";
+import { useAccessibleModal } from "../../hooks/useAccessibleModal.js";
 
 export default function MemorizationHubModal({
   open,
@@ -24,6 +25,7 @@ export default function MemorizationHubModal({
   const [fillInput, setFillInput] = useState("");
   const [recallInput, setRecallInput] = useState("");
   const [feedback, setFeedback] = useState(null);
+  const modalRef = useAccessibleModal(Boolean(open), onClose);
 
   const stats = useMemo(
     () => getMemorizationDashboardStats(memorizationCards, leitnerCards, Date.now()),
@@ -53,19 +55,26 @@ export default function MemorizationHubModal({
   };
 
   const handleStepSuccess = (card, stageAttempted) => {
-    const updated = recordMemorizationAttempt(card, true, Date.now());
+    const now = Date.now();
+    const prevStage = Number(card.stage) || 1;
+    const isDue = !card.nextReviewAt || Number(card.nextReviewAt) <= now;
+    const updated = recordMemorizationAttempt(card, true, now);
     onUpdateMemorizationCard?.(card.ref, updated);
     playSfx("victory");
-    onReward?.({ xp: stageAttempted >= 3 ? 20 : 12, pearls: updated.masteredDurably ? 2 : 0 });
+    if (isDue || updated.stage > prevStage) {
+      onReward?.({ xp: stageAttempted >= 3 ? 20 : 12, pearls: updated.masteredDurably ? 2 : 0 });
+    }
 
-    const elapsedHours = Math.round((Date.now() - (Number(card.createdAt) || Date.now())) / (3600 * 1000));
+    const elapsedHours = Math.round((now - (Number(card.createdAt) || now)) / (3600 * 1000));
     setFeedback({
       ok: true,
       message: updated.masteredDurably
         ? `💎 Maîtrise durable confirmée (${updated.intervalDays}j d'intervalle) !`
-        : elapsedHours < 24
-          ? `✅ Étape validée ! Prochaine vérification différée dans ${updated.intervalDays} jour(s) (24h min. requises pour la maîtrise durable).`
-          : `✅ Révision différée réussie ! Prochaine révision dans ${updated.intervalDays} jours.`
+        : !(isDue || updated.stage > prevStage)
+          ? `✅ Révision libre réussie (les XP seront attribués à la prochaine échéance dans ${updated.intervalDays} jour(s)).`
+          : elapsedHours < 24
+            ? `✅ Étape validée ! Prochaine vérification différée dans ${updated.intervalDays} jour(s) (24h min. requises pour la maîtrise durable).`
+            : `✅ Révision différée réussie ! Prochaine révision dans ${updated.intervalDays} jours.`
     });
     setFillInput("");
     setRecallInput("");
@@ -92,11 +101,18 @@ export default function MemorizationHubModal({
 
   return (
     <div className="modal-backdrop" onClick={onClose}>
-      <div className="modal-card v2-modal-wide" onClick={(e) => e.stopPropagation()}>
+      <div
+        ref={modalRef}
+        className="modal-card v2-modal-wide"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="memo-hub-title"
+        onClick={(e) => e.stopPropagation()}
+      >
         <div className="modal-header">
           <div>
             <span className="pill">🌱 Répétition Espacée 4 Étapes</span>
-            <h2 style={{ margin: "6px 0 0" }}>Je retiens la Parole — Mes Versets</h2>
+            <h2 id="memo-hub-title" style={{ margin: "6px 0 0" }}>Je retiens la Parole — Mes Versets</h2>
           </div>
           <button className="icon-button" onClick={onClose} aria-label="Fermer">✕</button>
         </div>

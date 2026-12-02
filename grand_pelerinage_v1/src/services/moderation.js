@@ -2,15 +2,61 @@
 // Protège les utilisateurs, les mineurs et préserve un climat de bienveillance.
 
 const FORBIDDEN_WORDS = [
-  "connard", "salope", "merde", "putain", "enculé", "bite", "sexe", "porn",
+  "connard", "salope", "merde", "putain", "encule", "bite", "sexe", "porn",
   "casino", "crypto", "argent gratuit", "whatsapp gratuit", "hack", "escroc",
   "insulte", "haine", "mort aux", "suicide", "viens me voir", "idiot", "idiots",
-  "imbécile", "imbecile", "stupide", "débile", "debile", "nulle", "dégage"
+  "imbecile", "stupide", "debile", "nulle", "degage"
 ];
 
-const PHONE_REGEX = /(?:(?:\+|00)\d{1,3}[\s.-]*)?(?:0|\(0\))[\s.-]*[1-9](?:[\s.-]*\d{2}){4}|\b\d{8,12}\b/;
+const PHONE_REGEX = /(?:(?:\+|00)\d{1,3}[\s.-]*)?(?:0|\(0\))[\s.-]*[1-9](?:[\s.-]*\d{2}){4}|\b\d{8,12}\b|\b0[157](?:[\s.-]*\d){8}\b/;
 const EMAIL_REGEX = /[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/;
-const URL_REGEX = /(https?:\/\/|www\.)[^\s]+/i;
+const URL_REGEX = /(https?:\/\/|www\.|\b[a-z0-9-]{2,}\.(?:com|net|org|xyz|io|ly|me|ci|fr)\b(?:\/[^\s]*)?)/i;
+
+function normalizeForModeration(input = "") {
+  return String(input || "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase();
+}
+
+function escapeRegex(s = "") {
+  return String(s).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+function loadDynamicBlacklistWords() {
+  try {
+    if (typeof localStorage !== "undefined") {
+      const raw = localStorage.getItem("pelerinage_admin_blacklist_v2");
+      const parsed = raw ? JSON.parse(raw) : [];
+      if (Array.isArray(parsed)) return parsed;
+    }
+  } catch {}
+  return [];
+}
+
+/**
+ * Vérification par frontières de mots entiers (évite les faux positifs comme
+ * « habite » contenant « bite », « chaines » contenant « haine » ou « annulée » contenant « nulle »).
+ */
+function containsForbiddenWord(text = "", extraWords = []) {
+  const normalized = normalizeForModeration(text);
+  const allWords = [...FORBIDDEN_WORDS, ...extraWords];
+  for (const rawWord of allWords) {
+    const cleanWord = normalizeForModeration(rawWord).trim();
+    if (!cleanWord) continue;
+    // Expression multi-mots ou mot isolé délimité par des non-alphanumériques
+    const pattern = new RegExp(`(^|[^a-z0-9])${escapeRegex(cleanWord)}($|[^a-z0-9])`, "i");
+    if (pattern.test(normalized)) {
+      // Exception biblique courante : « nulle part »
+      if (cleanWord === "nulle" && /\bnulle part\b/i.test(normalized)) {
+        const withoutNullePart = normalized.replace(/\bnulle part\b/gi, "");
+        if (!pattern.test(withoutNullePart)) continue;
+      }
+      return true;
+    }
+  }
+  return false;
+}
 
 /**
  * Valide le contenu d'une intention de prière ou d'un message fraternel.
@@ -23,7 +69,7 @@ const URL_REGEX = /(https?:\/\/|www\.)[^\s]+/i;
 export function validatePrayerContent(text = "", author = "") {
   const cleanText = (text || "").replace(/<[^>]*>/g, "").trim();
   const cleanAuthor = (author || "").replace(/<[^>]*>/g, "").trim();
-  const combined = `${cleanText} ${cleanAuthor}`.toLowerCase();
+  const combined = `${cleanText} ${cleanAuthor}`;
 
   if (cleanText.length < 5) {
     return {
@@ -70,22 +116,11 @@ export function validatePrayerContent(text = "", author = "") {
   }
 
   // 3. Modération des propos haineux, vulgaires ou bloqués dynamiquement par l'administration
-  let dynamicWords = [];
-  try {
-    if (typeof localStorage !== "undefined") {
-      const raw = localStorage.getItem("pelerinage_admin_blacklist_v2");
-      const parsed = raw ? JSON.parse(raw) : [];
-      if (Array.isArray(parsed)) dynamicWords = parsed;
-    }
-  } catch {}
-
-  for (const word of [...FORBIDDEN_WORDS, ...dynamicWords]) {
-    if (word && combined.includes(String(word).toLowerCase())) {
-      return {
-        valid: false,
-        reason: "Ce message ne respecte pas le climat de bienveillance, de respect et d'édification fraternelle 🕊️"
-      };
-    }
+  if (containsForbiddenWord(combined, loadDynamicBlacklistWords())) {
+    return {
+      valid: false,
+      reason: "Ce message ne respecte pas le climat de bienveillance, de respect et d'édification fraternelle 🕊️"
+    };
   }
 
   return {
@@ -119,11 +154,8 @@ export function validateCommunityMessage(message = "") {
     return { valid: false, reason: "Interdiction d'insérer des liens externes ou adresses web.", sanitized: "" };
   }
 
-  const lower = clean.toLowerCase();
-  for (const word of FORBIDDEN_WORDS) {
-    if (lower.includes(word)) {
-      return { valid: false, reason: "Propos inappropriés détectés.", sanitized: "" };
-    }
+  if (containsForbiddenWord(clean, loadDynamicBlacklistWords())) {
+    return { valid: false, reason: "Propos inappropriés détectés.", sanitized: "" };
   }
 
   return { valid: true, reason: "", sanitized: clean };

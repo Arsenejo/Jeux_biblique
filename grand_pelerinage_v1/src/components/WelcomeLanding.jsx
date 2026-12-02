@@ -169,7 +169,7 @@ export default function WelcomeLanding({
               </p>
               <ul className="pillar-bullets">
                 <li><CheckCircle2 size={14} /> Écoute audio de la Parole</li>
-                <li><CheckCircle2 size={14} /> Carnet spirituel intime & chiffré</li>
+                <li><CheckCircle2 size={14} /> Carnet spirituel strictement privé</li>
               </ul>
             </div>
 

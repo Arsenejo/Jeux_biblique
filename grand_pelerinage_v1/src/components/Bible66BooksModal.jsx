@@ -1,6 +1,26 @@
 import React, { useState, useMemo } from "react";
 import { X, Search, CheckCircle, BookOpen, Award, Sparkles, Filter, Bookmark } from "lucide-react";
 import { BIBLE_66_BOOKS } from "../data/bible66Books.js";
+import { useAccessibleModal } from "../hooks/useAccessibleModal.js";
+
+/**
+ * Mélange déterministe des options d'un livre afin que la bonne réponse ne soit plus toujours en Option A.
+ */
+export function getShuffledBookQuizOptions(book) {
+  const opts = Array.isArray(book?.questionDefi?.options) ? [...book.questionDefi.options] : [];
+  if (opts.length <= 1) return opts;
+  let hash = 0;
+  const seed = String(book?.id || book?.nom || "book");
+  for (let i = 0; i < seed.length; i += 1) {
+    hash = ((hash << 5) - hash + seed.charCodeAt(i)) | 0;
+  }
+  for (let i = opts.length - 1; i > 0; i -= 1) {
+    hash = ((hash * 1664525) + 1013904223) | 0;
+    const j = Math.abs(hash) % (i + 1);
+    [opts[i], opts[j]] = [opts[j], opts[i]];
+  }
+  return opts;
+}
 
 export function Bible66BooksModal({
   isOpen,
@@ -15,6 +35,15 @@ export function Bible66BooksModal({
   const [activeBookForQuiz, setActiveBookForQuiz] = useState(null);
   const [selectedOption, setSelectedOption] = useState(null);
   const [quizFeedback, setQuizFeedback] = useState(null);
+  const modalRef = useAccessibleModal(Boolean(isOpen), () => {
+    if (activeBookForQuiz) setActiveBookForQuiz(null);
+    else onClose?.();
+  });
+
+  const shuffledQuizOptions = useMemo(
+    () => (activeBookForQuiz ? getShuffledBookQuizOptions(activeBookForQuiz) : []),
+    [activeBookForQuiz]
+  );
 
   // Sections uniques
   const sections = useMemo(() => {
@@ -80,8 +109,15 @@ export function Bible66BooksModal({
   const progressPercent = Math.round((masteredCount / 66) * 100);
 
   return (
-    <div className="modal-backdrop books-modal-backdrop" onClick={onClose} role="dialog" aria-modal="true">
-      <div className="modal-panel books-modal-panel" onClick={(e) => e.stopPropagation()}>
+    <div className="modal-backdrop books-modal-backdrop" onClick={onClose}>
+      <div
+        ref={modalRef}
+        className="modal-panel books-modal-panel"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="books-66-title"
+        onClick={(e) => e.stopPropagation()}
+      >
         {/* EN-TÊTE MODAL */}
         <div className="books-modal-header">
           <div className="books-header-title">
@@ -89,7 +125,7 @@ export function Bible66BooksModal({
               <BookOpen size={24} />
             </div>
             <div>
-              <h2>Le Trésor des 66 Livres de la Bible</h2>
+              <h2 id="books-66-title">Le Trésor des 66 Livres de la Bible</h2>
               <p>Explore le canon sacré et maîtrise chaque livre par la foi</p>
             </div>
           </div>
@@ -220,13 +256,19 @@ export function Bible66BooksModal({
         {/* MINI-MODAL DÉFI DU LIVRE */}
         {activeBookForQuiz && (
           <div className="book-quiz-overlay" onClick={() => setActiveBookForQuiz(null)}>
-            <div className="book-quiz-modal" onClick={(e) => e.stopPropagation()}>
+            <div
+              className="book-quiz-modal"
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="book-quiz-title"
+              onClick={(e) => e.stopPropagation()}
+            >
               <div className="book-quiz-header">
                 <div>
                   <span className="quiz-tag">DÉFI CANONIQUE</span>
-                  <h3>{activeBookForQuiz.nom} : Question Maître</h3>
+                  <h3 id="book-quiz-title">{activeBookForQuiz.nom} : Question Maître</h3>
                 </div>
-                <button className="modal-close-btn" onClick={() => setActiveBookForQuiz(null)}>
+                <button className="modal-close-btn" aria-label="Fermer le défi du livre" onClick={() => setActiveBookForQuiz(null)}>
                   <X size={18} />
                 </button>
               </div>
@@ -235,7 +277,7 @@ export function Bible66BooksModal({
                 <p className="book-quiz-question">{activeBookForQuiz.questionDefi.question}</p>
 
                 <div className="book-quiz-options">
-                  {activeBookForQuiz.questionDefi.options.map((opt, i) => {
+                  {shuffledQuizOptions.map((opt, i) => {
                     const isSelected = selectedOption === opt;
                     const isCorrect = opt === activeBookForQuiz.questionDefi.reponse;
                     let btnClass = "quiz-opt-btn";

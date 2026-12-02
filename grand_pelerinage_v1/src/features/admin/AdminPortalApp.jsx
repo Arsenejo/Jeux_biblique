@@ -1,11 +1,19 @@
-import React, { useState, useEffect, useCallback } from "react";
+import React, { useState, useEffect, useCallback, useMemo, useRef } from "react";
+import { onAuthStateChanged } from "firebase/auth";
 import { BIBLE_66_BOOKS } from "../../data/bible66Books.js";
+import { getFirebaseServices } from "../../services/firebase.js";
 import { checkVapidPushReadiness } from "../../services/notificationsEngine.js";
 import { fetchCloudGroupsOverview } from "../../services/churchGroupCloud.js";
 import {
   loadAdminSession,
   verifyAdminCredentials,
   logoutAdminSession,
+  resendAdminVerificationEmail,
+  resolveFirebaseAdminRole,
+  getAllowedAdminTabs,
+  hydrateAdminConfigsFromCloud,
+  fetchAdminTeamFromCloud,
+  fetchAdminAuditLogsFromCloud,
   buildChurchAdminMetrics,
   getPedagogicalDifficultyInsights,
   loadLocalAnnouncements,
@@ -177,6 +185,8 @@ export default function AdminPortalApp({
   const [blThemeGold, setBlThemeGold] = useState("#f59e0b");
   const [blThemeAccent, setBlThemeAccent] = useState("#fbbf24");
 
+  const toastTimerRef = useRef(null);
+
   useEffect(() => {
     setLocalPrayers(prayers);
   }, [prayers]);
@@ -185,11 +195,49 @@ export default function AdminPortalApp({
     setLocalLeaderboard(leaderboard);
   }, [leaderboard]);
 
-  const showMsg = (msg) => {
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
+    };
+  }, []);
+
+  // Vérification continue contre Firebase Auth réel (neutralise toute falsification sessionStorage/localStorage)
+  useEffect(() => {
+    const { auth } = getFirebaseServices();
+    if (!auth) return undefined;
+    const unsub = onAuthStateChanged(auth, async (fbUser) => {
+      if (!fbUser) {
+        setSession(null);
+        try {
+          if (typeof sessionStorage !== "undefined") sessionStorage.removeItem("pelerinage_admin_session_v2");
+          if (typeof localStorage !== "undefined") localStorage.removeItem("pelerinage_admin_session_v2");
+        } catch {}
+        return;
+      }
+      const role = await resolveFirebaseAdminRole(fbUser);
+      if (!role) {
+        setSession(null);
+        return;
+      }
+      setSession((prev) => ({
+        ...(prev || {}),
+        email: String(fbUser.email || prev?.email || "").toLowerCase(),
+        role,
+        uid: fbUser.uid,
+        emailVerified: Boolean(fbUser.emailVerified),
+        cloudConnected: true,
+        expiresAt: prev?.expiresAt || Date.now() + 12 * 60 * 60 * 1000
+      }));
+    });
+    return () => unsub();
+  }, []);
+
+  const showMsg = useCallback((msg) => {
     setStatusToast(msg);
     setAuditLogs(loadAdminAuditLogs());
-    window.setTimeout(() => setStatusToast(""), 3500);
-  };
+    if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
+    toastTimerRef.current = window.setTimeout(() => setStatusToast(""), 3500);
+  }, []);
 
   const handleCreateGameContent = async () => {
     const parsedOptions = gameOptionsText.split(/[\n,;]+/).map((s) => s.trim()).filter(Boolean);
@@ -242,17 +290,29 @@ export default function AdminPortalApp({
   };
 
   const refreshCloudCollections = useCallback(async () => {
-    const [anns, pseudos, jeanLb, grps] = await Promise.all([
-      fetchChurchAnnouncements(),
+    const [hydrated, pseudos, jeanLb, grps, team, logs] = await Promise.all([
+      hydrateAdminConfigsFromCloud(),
       fetchRegisteredPseudos(),
       fetchDefiJeanLeaderboard(),
-      fetchCloudGroupsOverview()
+      fetchCloudGroupsOverview(),
+      fetchAdminTeamFromCloud(),
+      fetchAdminAuditLogsFromCloud()
     ]);
-    if (Array.isArray(anns)) setAnnouncements(anns);
+    if (hydrated) {
+      setAnnouncements(hydrated.announcements || []);
+      setWeeklyCfg(hydrated.weeklySpiritualConfig);
+      setCampaigns(hydrated.campaigns || []);
+      setCmsItems(hydrated.customBibleContents || []);
+      setBlacklistInput((hydrated.blacklist || []).join(", "));
+      setSystemFlags(hydrated.systemFlags);
+      setGamesConfig(hydrated.gamesConfig);
+      setBlessingsConfig(hydrated.blessingsConfig);
+    }
     if (Array.isArray(pseudos)) setRegisteredPseudos(pseudos);
     if (Array.isArray(jeanLb)) setDefiJeanBoard(jeanLb);
     if (Array.isArray(grps)) setCloudGroups(grps);
-    setAuditLogs(loadAdminAuditLogs());
+    if (Array.isArray(team)) setAdminTeam(team);
+    if (Array.isArray(logs)) setAuditLogs(logs);
   }, []);
 
   useEffect(() => {
@@ -260,6 +320,38 @@ export default function AdminPortalApp({
       refreshCloudCollections();
     }
   }, [session, refreshCloudCollections]);
+
+  const allowedTabs = useMemo(
+    () => (session ? getAllowedAdminTabs(session.role) : []),
+    [session]
+  );
+
+  useEffect(() => {
+    if (session && allowedTabs.length > 0 && !allowedTabs.includes(activeTab)) {
+      setActiveTab(allowedTabs[0]);
+    }
+  }, [session, allowedTabs, activeTab]);
+
+  const metrics = useMemo(
+    () =>
+      buildChurchAdminMetrics({
+        leaderboard: localLeaderboard,
+        defiJeanLeaderboard: defiJeanBoard,
+        groups: cloudGroups,
+        prayers: localPrayers,
+        memorizationStats,
+        completedStages,
+        gameStats
+      }),
+    [localLeaderboard, defiJeanBoard, cloudGroups, localPrayers, memorizationStats, completedStages, gameStats]
+  );
+
+  const difficulty = useMemo(
+    () => getPedagogicalDifficultyInsights(completedStages, epochStages),
+    [completedStages, epochStages]
+  );
+
+  const vapidReady = useMemo(() => checkVapidPushReadiness(), []);
 
   const handleLoginSubmit = async (e) => {
     e.preventDefault();
@@ -358,17 +450,8 @@ export default function AdminPortalApp({
     );
   }
 
-  const metrics = buildChurchAdminMetrics({
-    leaderboard: localLeaderboard,
-    defiJeanLeaderboard: defiJeanBoard,
-    groups: cloudGroups,
-    prayers: localPrayers,
-    memorizationStats,
-    completedStages,
-    gameStats
-  });
-  const difficulty = getPedagogicalDifficultyInsights(completedStages, epochStages);
-  const vapidReady = checkVapidPushReadiness();
+  const visibleTabs = ADMIN_TABS.filter((t) => allowedTabs.includes(t.id));
+  const canView = (tabId) => activeTab === tabId && allowedTabs.includes(tabId);
 
   return (
     <div className="admin-portal-shell">
@@ -377,7 +460,7 @@ export default function AdminPortalApp({
           <span className="pill">🛡️ {session.role.toUpperCase()}</span>
           <strong style={{ marginLeft: 8 }}>{session.email}</strong>
           <span className="muted" style={{ marginLeft: 8, fontSize: 12 }}>
-            {session.cloudConnected ? "☁️ Firestore Connecté" : "💾 Mode Local"}
+            {session.cloudConnected ? "☁️ Firebase Auth Vérifié" : "⚠️ Hors-ligne"}
           </span>
         </div>
         <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
@@ -409,7 +492,7 @@ export default function AdminPortalApp({
 
       <div className="admin-body-layout">
         <nav className="admin-sidebar" aria-label="Navigation Administration">
-          {ADMIN_TABS.map((t) => (
+          {visibleTabs.map((t) => (
             <button
               key={t.id}
               type="button"
@@ -423,11 +506,29 @@ export default function AdminPortalApp({
         </nav>
 
         <main className="admin-main">
+          {session.emailVerified === false && (
+            <div className="callout" style={{ marginBottom: 14, borderColor: "#d97706", background: "rgba(245, 158, 11, 0.12)" }}>
+              ⚠️ <strong>Vérification e-mail requise :</strong> votre compte Firebase n'est pas encore vérifié. Cliquez pour recevoir le lien de confirmation et activer les écritures Firestore sécurisées :
+              <div style={{ marginTop: 8 }}>
+                <button
+                  type="button"
+                  className="btn primary small"
+                  onClick={async () => {
+                    const res = await resendAdminVerificationEmail();
+                    showMsg(res.ok ? "📧 E-mail de vérification envoyé ! Reconnectez-vous après validation." : `⚠️ ${res.error}`);
+                  }}
+                >
+                  Renvoyer l'e-mail de vérification
+                </button>
+              </div>
+            </div>
+          )}
+
           <div className="callout" style={{ marginBottom: 14 }}>
-            🔒 <strong>Confidentialité garantie :</strong> les carnets spirituels privés (`/pelerins/uid/carnet`) restent strictement chiffrés/isolés pour chaque fidèle et ne sont jamais accessibles ici.
+            🔒 <strong>Confidentialité garantie :</strong> les carnets spirituels privés (`/pelerins/uid/carnet`) restent strictement privés et isolés par règle Firestore pour chaque fidèle et ne sont jamais accessibles ici.
           </div>
 
-          {activeTab === "analytics" && (
+          {canView("analytics") && (
             <div style={{ display: "grid", gap: 14 }}>
               <div className="v2-kpi-grid">
                 <div className="card v2-kpi-box"><div className="v2-kpi-val">{metrics.activePilgrims}</div><div className="v2-kpi-label">Pèlerins classés</div></div>
@@ -452,7 +553,7 @@ export default function AdminPortalApp({
             </div>
           )}
 
-          {activeTab === "announcements" && (
+          {canView("announcements") && (
             <div style={{ display: "grid", gap: 14 }}>
               <form
                 className="card"
@@ -511,7 +612,7 @@ export default function AdminPortalApp({
             </div>
           )}
 
-          {activeTab === "campaigns" && (
+          {canView("campaigns") && (
             <div style={{ display: "grid", gap: 14 }}>
               <div className="card">
                 <h3 style={{ marginTop: 0 }}>✨ Pilotage Spirituel de la Semaine</h3>
@@ -566,7 +667,7 @@ export default function AdminPortalApp({
             </div>
           )}
 
-          {activeTab === "cms" && (
+          {canView("cms") && (
             <div style={{ display: "grid", gap: 14 }}>
               <div className="card">
                 <h3 style={{ marginTop: 0 }}>📖 Éditeur Biblique Dynamique (Louis Segond 1910)</h3>
@@ -636,7 +737,7 @@ export default function AdminPortalApp({
             </div>
           )}
 
-          {activeTab === "moderation" && (
+          {canView("moderation") && (
             <div style={{ display: "grid", gap: 14 }}>
               <div className="card">
                 <h3 style={{ marginTop: 0 }}>🛡️ Liste Noire Dynamique (Mur de Prières)</h3>
@@ -700,29 +801,33 @@ export default function AdminPortalApp({
             </div>
           )}
 
-          {activeTab === "users" && (
+          {canView("users") && (
             <div style={{ display: "grid", gap: 14 }}>
               <div className="card">
                 <h3 style={{ marginTop: 0 }}>🏆 Classement Grand Pèlerinage ({localLeaderboard.length})</h3>
                 <div style={{ display: "grid", gap: 6 }}>
-                  {localLeaderboard.map((u, idx) => (
-                    <div key={u.uid || u.id || idx} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8, padding: "6px 8px", borderRadius: 8, background: "rgba(148,163,184,0.08)" }}>
-                      <span><strong>#{idx + 1}</strong> {u.nom || u.pseudo} — {u.xp || 0} XP</span>
-                      {u.uid && (
-                        <button
-                          type="button"
-                          className="btn secondary small"
-                          onClick={async () => {
-                            await removeLeaderboardEntry("classement_pelerins", u.uid);
-                            setLocalLeaderboard((prev) => prev.filter((x) => x.uid !== u.uid));
-                            showMsg("🗑️ Entrée retirée du classement.");
-                          }}
-                        >
-                          Retirer
-                        </button>
-                      )}
-                    </div>
-                  ))}
+                  {localLeaderboard.map((u, idx) => {
+                    const entryUid = u.uid || (u.id && !["1", "2", "3", "4", "5"].includes(String(u.id)) ? u.id : null);
+                    const entryXp = Number(u.xp ?? u.points) || 0;
+                    return (
+                      <div key={entryUid || u.id || idx} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8, padding: "6px 8px", borderRadius: 8, background: "rgba(148,163,184,0.08)" }}>
+                        <span><strong>#{idx + 1}</strong> {u.nom || u.pseudo} — {entryXp} XP</span>
+                        {entryUid && (
+                          <button
+                            type="button"
+                            className="btn secondary small"
+                            onClick={async () => {
+                              await removeLeaderboardEntry("classement_pelerins", entryUid);
+                              setLocalLeaderboard((prev) => prev.filter((x) => (x.uid || x.id) !== entryUid));
+                              showMsg("🗑️ Entrée retirée du classement.");
+                            }}
+                          >
+                            Retirer
+                          </button>
+                        )}
+                      </div>
+                    );
+                  })}
                 </div>
               </div>
 
@@ -752,7 +857,7 @@ export default function AdminPortalApp({
             </div>
           )}
 
-          {activeTab === "groups" && (
+          {canView("groups") && (
             <div className="card">
               <h3 style={{ marginTop: 0 }}>⛪ Groupes d'Église ({cloudGroups.length})</h3>
               <div style={{ display: "grid", gap: 8 }}>
@@ -769,7 +874,7 @@ export default function AdminPortalApp({
             </div>
           )}
 
-          {activeTab === "broadcast" && (
+          {canView("broadcast") && (
             <div className="card">
               <h3 style={{ marginTop: 0 }}>🔔 Diffuser une Notification / Alerte à Toute l'Église</h3>
               <p className="muted" style={{ fontSize: 13 }}>
@@ -794,18 +899,18 @@ export default function AdminPortalApp({
             </div>
           )}
 
-          {activeTab === "rbac" && (
+          {canView("rbac") && (
             <div style={{ display: "grid", gap: 14 }}>
               <div className="card">
                 <h3 style={{ marginTop: 0 }}>🔐 Équipe d'Administration (RBAC)</h3>
                 <div style={{ display: "grid", gap: 8, marginBottom: 12 }}>
                   <input className="v2-text-input" placeholder="Nom du responsable" value={newAdminName} onChange={(e) => setNewAdminName(e.target.value)} />
                   <input className="v2-text-input" placeholder="E-mail" value={newAdminEmail} onChange={(e) => setNewAdminEmail(e.target.value)} />
-                  <input className="v2-text-input" placeholder="UID Firebase (optionnel si connu)" value={newAdminUid} onChange={(e) => setNewAdminUid(e.target.value)} />
+                  <input className="v2-text-input" placeholder="UID Firebase (requis pour synchronisation Firestore)" value={newAdminUid} onChange={(e) => setNewAdminUid(e.target.value)} />
                   <select className="v2-select" value={newAdminRole} onChange={(e) => setNewAdminRole(e.target.value)}>
-                    <option value="enseignant">Enseignant (CMS & Annonces)</option>
-                    <option value="moderateur">Modérateur (Prières & Groupes)</option>
-                    <option value="super_admin">Super Administrateur</option>
+                    <option value="enseignant">Enseignant (Jeux, Cartes, CMS & Annonces)</option>
+                    <option value="moderateur">Modérateur (Prières, Joueurs & Groupes)</option>
+                    <option value="super_admin">Super Administrateur (Accès complet)</option>
                   </select>
                   <button
                     type="button"
@@ -823,10 +928,10 @@ export default function AdminPortalApp({
                 </div>
                 <div style={{ display: "grid", gap: 6 }}>
                   {adminTeam.map((m) => (
-                    <div key={m.email} style={{ display: "flex", justifyContent: "space-between", flexWrap: "wrap", gap: 8, padding: "6px 8px" }}>
+                    <div key={m.uid || m.email} style={{ display: "flex", justifyContent: "space-between", flexWrap: "wrap", gap: 8, padding: "6px 8px" }}>
                       <span><strong>{m.nom}</strong> ({m.email}) · <span className="pill">{m.role}</span></span>
                       {m.role !== "super_admin" && (
-                        <button type="button" className="btn secondary small" onClick={async () => { const res = await removeAdminMember(m.email); if (res.ok) setAdminTeam(res.team); }}>Retirer</button>
+                        <button type="button" className="btn secondary small" onClick={async () => { const res = await removeAdminMember(m.uid || m.email); if (res.ok) { setAdminTeam(res.team); showMsg("🗑️ Co-administrateur retiré."); } }}>Retirer</button>
                       )}
                     </div>
                   ))}
@@ -846,7 +951,7 @@ export default function AdminPortalApp({
             </div>
           )}
 
-          {activeTab === "system" && (
+          {canView("system") && (
             <div style={{ display: "grid", gap: 14 }}>
               <div className="card">
                 <h3 style={{ marginTop: 0 }}>⚙️ Paramètres Système & Maintenance</h3>
@@ -863,6 +968,10 @@ export default function AdminPortalApp({
                   <label style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
                     <span>🤝 Autoriser les Duels Bibliques</span>
                     <input type="checkbox" checked={systemFlags.duelsEnabled} onChange={(e) => setSystemFlags({ ...systemFlags, duelsEnabled: e.target.checked })} />
+                  </label>
+                  <label style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                    <span>☀️ Activer le Défi du Jour</span>
+                    <input type="checkbox" checked={systemFlags.dailyChallengeEnabled !== false} onChange={(e) => setSystemFlags({ ...systemFlags, dailyChallengeEnabled: e.target.checked })} />
                   </label>
                   <button
                     type="button"
@@ -908,7 +1017,7 @@ export default function AdminPortalApp({
             </div>
           )}
 
-          {activeTab === "games" && (
+          {canView("games") && (
             <div style={{ display: "grid", gap: 14 }}>
               <div className="card">
                 <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8, marginBottom: 10 }}>
@@ -1165,7 +1274,7 @@ export default function AdminPortalApp({
             </div>
           )}
 
-          {activeTab === "blessings" && (
+          {canView("blessings") && (
             <div style={{ display: "grid", gap: 14 }}>
               <div className="card">
                 <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8, marginBottom: 10 }}>

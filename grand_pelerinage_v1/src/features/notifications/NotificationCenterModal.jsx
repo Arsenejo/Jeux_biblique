@@ -5,6 +5,7 @@ import {
   requestWebPushPermissionAndSync,
   checkVapidPushReadiness
 } from "../../services/notificationsEngine.js";
+import { useAccessibleModal } from "../../hooks/useAccessibleModal.js";
 
 export default function NotificationCenterModal({
   open,
@@ -22,6 +23,7 @@ export default function NotificationCenterModal({
   const [view, setView] = useState("inbox"); // "inbox" | "settings"
   const [pushFeedback, setPushFeedback] = useState("");
   const [loadingPush, setLoadingPush] = useState(false);
+  const modalRef = useAccessibleModal(Boolean(open), onClose);
 
   if (!open) return null;
 
@@ -49,11 +51,18 @@ export default function NotificationCenterModal({
 
   return (
     <div className="modal-backdrop" onClick={onClose}>
-      <div className="modal-card v2-modal-wide" onClick={(e) => e.stopPropagation()}>
+      <div
+        ref={modalRef}
+        className="modal-card v2-modal-wide"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="notif-center-title"
+        onClick={(e) => e.stopPropagation()}
+      >
         <div className="modal-header">
           <div>
             <span className="pill">🔔 {unreadCount} non lue(s)</span>
-            <h2 style={{ margin: "6px 0 0" }}>Centre de Notifications</h2>
+            <h2 id="notif-center-title" style={{ margin: "6px 0 0" }}>Centre de Notifications</h2>
           </div>
           <button className="icon-button" onClick={onClose} aria-label="Fermer">✕</button>
         </div>

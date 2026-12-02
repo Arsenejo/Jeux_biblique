@@ -16,7 +16,9 @@ export default function HomeDashboardV2({
   collectionStats = {},
   nextStage = null,
   announcements = [],
+  campaigns = [],
   weeklySpiritual = null,
+  dailyChallengeEnabled = true,
   onResumeStage,
   onNavigate,
   onOpenMemorization
@@ -62,7 +64,7 @@ export default function HomeDashboardV2({
               </button>
             )}
             <button className="btn secondary" onClick={() => onNavigate?.("Jeux")}>
-              {todayChallengeDone ? "🎮 Espace Jeux" : "☀️ Relever le Défi du Jour"}
+              {!dailyChallengeEnabled || todayChallengeDone ? "🎮 Espace Jeux" : "☀️ Relever le Défi du Jour"}
             </button>
           </div>
         </div>
@@ -113,6 +115,14 @@ export default function HomeDashboardV2({
       {announcements.length > 0 && (
         <div className="callout" style={{ marginTop: 12 }}>
           <strong>📢 Annonce de l'Église ({announcements[0].auteur}) :</strong> {announcements[0].titre} — {announcements[0].texte}
+        </div>
+      )}
+
+      {Array.isArray(campaigns) && campaigns.length > 0 && (
+        <div className="callout" style={{ marginTop: 12, borderColor: "#f59e0b" }}>
+          <strong>🎯 Campagne biblique en cours : {campaigns[0].titre}</strong>{" "}
+          <span className="pill" style={{ marginLeft: 4 }}>{campaigns[0].livreCible}</span>
+          {campaigns[0].description && <p style={{ margin: "6px 0 0", fontSize: 13 }}>{campaigns[0].description}</p>}
         </div>
       )}
     </div>

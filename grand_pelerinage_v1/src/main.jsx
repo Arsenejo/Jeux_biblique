@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useMemo, useRef, useCallback } from "react";
+import React, { useEffect, useState, useMemo, useRef, useCallback, lazy, Suspense } from "react";
 import { createRoot } from "react-dom/client";
 import {
   BookOpen, Compass, Home, UserRound, Flame, Gem, Trophy, Star, LockKeyhole,
@@ -12,21 +12,23 @@ import {
 import "./styles.css";
 import "./styles/reduced-motion.css";
 import { ConfettiCanvas } from "./components/ConfettiCanvas";
-import { AuthModal } from "./components/AuthModal";
-import InviteShareModal from "./components/InviteShareModal";
-import BlessingShareModal from "./components/BlessingShareModal";
 import WelcomeLanding from "./components/WelcomeLanding";
-import { InfiniteArenaModal } from "./components/InfiniteArenaModal";
-import { Bible66BooksModal } from "./components/Bible66BooksModal";
-import GamesHubView from "./features/games/GamesHubView";
-import MemorizationHubModal from "./features/memorization/MemorizationHubModal";
-import NotificationCenterModal from "./features/notifications/NotificationCenterModal";
-import HomeDashboardV2 from "./features/home/HomeDashboardV2";
-import CommunityGroupsV2 from "./features/community/CommunityGroupsV2";
-import BibleStudyEnhancements from "./features/bible/BibleStudyEnhancements";
-import AdminPortalApp from "./features/admin/AdminPortalApp";
-import PedagogicalAndAccessibilityCard from "./features/profile/PedagogicalAndAccessibilityCard";
 import { EXTENDED_BIBLE_CHAPTERS } from "./data/bibleGamesData";
+
+// Code-splitting (React.lazy) pour alléger le chargement initial mobile et isoler complètement /admin
+const AuthModal = lazy(() => import("./components/AuthModal").then((m) => ({ default: m.AuthModal })));
+const InviteShareModal = lazy(() => import("./components/InviteShareModal"));
+const BlessingShareModal = lazy(() => import("./components/BlessingShareModal"));
+const InfiniteArenaModal = lazy(() => import("./components/InfiniteArenaModal").then((m) => ({ default: m.InfiniteArenaModal })));
+const Bible66BooksModal = lazy(() => import("./components/Bible66BooksModal").then((m) => ({ default: m.Bible66BooksModal })));
+const GamesHubView = lazy(() => import("./features/games/GamesHubView"));
+const MemorizationHubModal = lazy(() => import("./features/memorization/MemorizationHubModal"));
+const NotificationCenterModal = lazy(() => import("./features/notifications/NotificationCenterModal"));
+const HomeDashboardV2 = lazy(() => import("./features/home/HomeDashboardV2"));
+const CommunityGroupsV2 = lazy(() => import("./features/community/CommunityGroupsV2"));
+const BibleStudyEnhancements = lazy(() => import("./features/bible/BibleStudyEnhancements"));
+const AdminPortalApp = lazy(() => import("./features/admin/AdminPortalApp"));
+const PedagogicalAndAccessibilityCard = lazy(() => import("./features/profile/PedagogicalAndAccessibilityCard"));
 import {
   initPelerinAuth,
   syncPelerinProfile,
@@ -63,16 +65,17 @@ import {
 } from "./services/notificationsEngine";
 import { loadGroup } from "./services/churchGroup";
 import {
-  fetchChurchAnnouncements,
   loadLocalAnnouncements,
   isRouteAdmin,
   loadSystemFlags,
   loadWeeklySpiritualConfig,
-  loadBlessingsConfig
+  loadBlessingsConfig,
+  loadGamesAdminConfig,
+  loadChurchCampaigns,
+  hydrateAdminConfigsFromCloud
 } from "./services/adminAnalytics";
 import { contributeCollectiveChallenge } from "./services/churchGroupCloud";
 import { firstOpenStage, isBonusPlayable, isEpochUnlocked, isStagePlayable } from "./services/pathProgress";
-import ChurchGroupCard from "./components/ChurchGroupCard";
 import { validatePrayerContent } from "./services/moderation";
 import {
   BIBLE_BOOKS,
@@ -101,11 +104,12 @@ import {
   playErrorGentleTone
 } from "./services/audioSpeech";
 
-// Correspondance exacte entre les livres disponibles en lecture intégrale et leurs clés BIBLE_CHAPTERS / EXTENDED_BIBLE_CHAPTERS
+// Correspondance exacte entre les livres disponibles dans le lecteur d'étude et leurs clés BIBLE_CHAPTERS / EXTENDED_BIBLE_CHAPTERS
 const BOOK_CHAPTERS_MAP = {
   gen: ["gen-1", "gen-14", "gen-22"],
   exo: ["exo-3", "exo-20"],
   deu: ["deu-6"],
+  jos: ["jos-1"],
   psa: ["psa-1", "psa-23", "psa-91", "psa-121"],
   pro: ["pro-3", "pro-30"],
   esa: ["esa-53"],
@@ -115,6 +119,7 @@ const BOOK_CHAPTERS_MAP = {
   act: ["act-17"],
   rom: ["rom-8", "rom-12"],
   "1co": ["1co-13"],
+  eph: ["eph-6"],
   phi: ["phi-4"],
   jac: ["jac-1"],
   "1je": ["1jn-4"],
@@ -298,8 +303,15 @@ function App() {
   const [notifInbox, setNotifInbox] = useState(() => loadLocalNotificationInbox());
   const [churchGroupState, setChurchGroupState] = useState(() => loadGroup());
   const [churchAnnouncements, setChurchAnnouncements] = useState(() => loadLocalAnnouncements());
-  const [systemFlags] = useState(() => loadSystemFlags());
+  const [churchCampaigns, setChurchCampaigns] = useState(() => loadChurchCampaigns());
+  const [weeklySpiritualConfig, setWeeklySpiritualConfig] = useState(() => loadWeeklySpiritualConfig());
+  const [gamesAdminConfig, setGamesAdminConfig] = useState(() => loadGamesAdminConfig());
+  const [blessingsAdminConfig, setBlessingsAdminConfig] = useState(() => loadBlessingsConfig());
+  const [systemFlags, setSystemFlags] = useState(() => loadSystemFlags());
   const [bibleChaptersReadCount, setBibleChaptersReadCount] = useState(0);
+  const [swUpdateWaiting, setSwUpdateWaiting] = useState(null);
+  const toastTimerRef = useRef(null);
+  const profileHydratedRef = useRef(false);
 
   useEffect(() => {
     if (typeof window === "undefined") return undefined;
@@ -312,9 +324,16 @@ function App() {
     applyAccessibilityToDocument(accessibilityPrefs);
   }, [accessibilityPrefs]);
 
+  // Synchronisation descendante de TOUTES les configurations /admin depuis Firestore vers l'appareil du joueur
   useEffect(() => {
-    fetchChurchAnnouncements().then((anns) => {
-      if (Array.isArray(anns) && anns.length > 0) setChurchAnnouncements(anns);
+    hydrateAdminConfigsFromCloud().then((hydrated) => {
+      if (!hydrated) return;
+      setChurchAnnouncements(hydrated.announcements || []);
+      setChurchCampaigns(hydrated.campaigns || []);
+      setWeeklySpiritualConfig(hydrated.weeklySpiritualConfig);
+      setGamesAdminConfig(hydrated.gamesConfig);
+      setBlessingsAdminConfig(hydrated.blessingsConfig);
+      setSystemFlags(hydrated.systemFlags);
     });
   }, []);
 
@@ -346,17 +365,42 @@ function App() {
   const pearls = visibleScore.pearls;
   const streak = Number.isFinite(saved.streak) ? saved.streak : 0;
 
-  const notify = (message) => {
+  const notify = useCallback((message) => {
     setToast(message);
-    window.setTimeout(() => setToast(""), 3000);
-  };
+    if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
+    toastTimerRef.current = window.setTimeout(() => setToast(""), 3200);
+  }, []);
 
-  // Enregistrement PWA Service Worker & Capture de l'invite d'installation
+  const handleConfettiComplete = useCallback(() => setConfettiActive(false), []);
+
+  // Enregistrement PWA Service Worker fiable (sans course window.load) + détection des mises à jour
   useEffect(() => {
+    let regCleanup = null;
     if ("serviceWorker" in navigator && typeof window !== "undefined") {
-      window.addEventListener("load", () => {
-        navigator.serviceWorker.register("/sw.js").catch(() => {});
-      });
+      const registerSw = () => {
+        navigator.serviceWorker
+          .register("/sw.js")
+          .then((reg) => {
+            if (reg.waiting) setSwUpdateWaiting(reg.waiting);
+            reg.addEventListener("updatefound", () => {
+              const installing = reg.installing;
+              if (!installing) return;
+              installing.addEventListener("statechange", () => {
+                if (installing.state === "installed" && navigator.serviceWorker.controller) {
+                  setSwUpdateWaiting(installing);
+                }
+              });
+            });
+          })
+          .catch(() => {});
+      };
+
+      if (document.readyState === "complete") {
+        registerSw();
+      } else {
+        window.addEventListener("load", registerSw, { once: true });
+        regCleanup = () => window.removeEventListener("load", registerSw);
+      }
     }
 
     const installHandler = (e) => {
@@ -364,7 +408,12 @@ function App() {
       setPwaInstallPrompt(e);
     };
     window.addEventListener("beforeinstallprompt", installHandler);
-    return () => window.removeEventListener("beforeinstallprompt", installHandler);
+    return () => {
+      window.removeEventListener("beforeinstallprompt", installHandler);
+      if (regCleanup) regCleanup();
+      if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
+      if (doveTimeoutRef.current) window.clearTimeout(doveTimeoutRef.current);
+    };
   }, []);
 
   const handleInstallPwa = async () => {
@@ -448,23 +497,28 @@ function App() {
     });
   }, [lampes]);
 
-  // Initialisation Authentification transparente Firebase & Chargement
+  // Initialisation Authentification transparente Firebase & Chargement (sans race condition d'écrasement)
   useEffect(() => {
     let unsubAuth;
     initPelerinAuth(async (currentUser, status) => {
+      profileHydratedRef.current = false;
       setUser(currentUser);
       setFirebaseStatus(status);
 
       if (currentUser) {
-        const cloudData = await loadPelerinProfile(currentUser.uid);
-        if (cloudData) {
-          if (cloudData.profileName) setProfileName(cloudData.profileName);
-          if (cloudData.saved) {
-            setSaved((prev) => migratePelerinProfileV2({ ...prev, ...cloudData.saved }));
-            if (typeof cloudData.saved.lampes === "number") {
-              setLampes(cloudData.saved.lampes);
+        try {
+          const cloudData = await loadPelerinProfile(currentUser.uid);
+          if (cloudData) {
+            if (cloudData.profileName) setProfileName(cloudData.profileName);
+            if (cloudData.saved) {
+              setSaved((prev) => migratePelerinProfileV2(reconcilePelerinData({ saved: prev }, { saved: cloudData.saved }).saved));
+              if (typeof cloudData.saved.lampes === "number") {
+                setLampes(cloudData.saved.lampes);
+              }
             }
           }
+        } finally {
+          profileHydratedRef.current = true;
         }
         fetchFirestoreNotifications(currentUser.uid).then((remoteNotifs) => {
           if (Array.isArray(remoteNotifs) && remoteNotifs.length > 0) {
@@ -482,6 +536,7 @@ function App() {
         const notes = await loadCarnetNotes(currentUser.uid);
         setCarnetNotes(notes);
       } else {
+        profileHydratedRef.current = true;
         const notes = getLocalCarnetNotes("local");
         setCarnetNotes(notes);
       }
@@ -501,37 +556,35 @@ function App() {
     };
   }, []);
 
-  // Gestion du chronomètre dégressif d'atelier
+  // Gestion du chronomètre dégressif d'atelier (interval stable non recréé chaque seconde)
   const currentStageForTimer = currentStages.find((s) => s.id === activeStageId) || currentStages[0];
 
   useEffect(() => {
-    if (!timerRunning || timeLeft === null || tab !== "Exercice" || contemplativeMode) return;
-
-    if (timeLeft <= 0) {
-      setTimerRunning(false);
-      triggerHaptic([50, 50]);
-      if (currentStageForTimer.coutVie) {
-        setLampes((prev) => {
-          const nextLampes = Math.max(0, prev - 1);
-          if (nextLampes === 0) setSpiritualHaltModal(true);
-          return nextLampes;
-        });
-        notify("⏱️ Temps écoulé ! Une lampe s'éteint. Consulte l'indice pour t'orienter 🪔");
-      } else {
-        notify("⏱️ Temps écoulé ! Prends tout ton temps pour méditer dans les Écritures 🌿");
-      }
-      setExerciseFeedback("Temps écoulé ! Prends ton temps pour relire le texte et t'appuyer sur le conseil de recherche 📖");
-      return;
-    }
-
+    if (!timerRunning || tab !== "Exercice" || contemplativeMode) return undefined;
     const interval = setInterval(() => {
-      setTimeLeft((prev) => (prev > 0 ? prev - 1 : 0));
+      setTimeLeft((prev) => (prev !== null && prev > 0 ? prev - 1 : 0));
     }, 1000);
-
     return () => clearInterval(interval);
-  }, [timerRunning, timeLeft, tab, contemplativeMode, currentStageForTimer]);
+  }, [timerRunning, tab, contemplativeMode]);
 
-  // Sauvegarde locale immédiate et synchronisation cloud debouncée (600ms) pour une fluidité 60fps constante
+  useEffect(() => {
+    if (!timerRunning || timeLeft !== 0 || tab !== "Exercice" || contemplativeMode) return;
+    setTimerRunning(false);
+    triggerHaptic([50, 50]);
+    if (currentStageForTimer.coutVie) {
+      setLampes((prev) => {
+        const nextLampes = Math.max(0, prev - 1);
+        if (nextLampes === 0) setSpiritualHaltModal(true);
+        return nextLampes;
+      });
+      notify("⏱️ Temps écoulé ! Une lampe s'éteint. Consulte l'indice pour t'orienter 🪔");
+    } else {
+      notify("⏱️ Temps écoulé ! Prends tout ton temps pour méditer dans les Écritures 🌿");
+    }
+    setExerciseFeedback("Temps écoulé ! Prends ton temps pour relire le texte et t'appuyer sur le conseil de recherche 📖");
+  }, [timerRunning, timeLeft, tab, contemplativeMode, currentStageForTimer, notify]);
+
+  // Sauvegarde locale immédiate et synchronisation cloud debouncée (600ms) — protégée par profileHydratedRef
   useEffect(() => {
     const profilePayload = {
       profileName,
@@ -546,7 +599,7 @@ function App() {
       localStorage.setItem("pelerinage_profile_local", JSON.stringify(profilePayload));
     } catch {}
 
-    if (!user) return;
+    if (!user || !profileHydratedRef.current) return;
 
     const timer = setTimeout(() => {
       syncPelerinProfile(user.uid, profilePayload);
@@ -569,22 +622,15 @@ function App() {
     }
   }, [tab, activeStageId, selectedEpochId]);
 
-  // Gestion de l'authentification et du compte
+  // Gestion de l'authentification et du compte (onAuthStateChanged hydrate déjà le profil sans doublon)
   const handleAuthSuccess = async (authenticatedUser) => {
-    setUser(authenticatedUser);
     setFirebaseStatus("cloud");
     try {
       localStorage.setItem("pelerinage_welcomed", "true");
     } catch {}
     setHasSeenLanding(true);
-    if (authenticatedUser) {
-      const cloudData = await loadPelerinProfile(authenticatedUser.uid);
-      if (cloudData) {
-        if (cloudData.profileName) setProfileName(cloudData.profileName);
-        if (cloudData.saved) setSaved((prev) => ({ ...prev, ...cloudData.saved }));
-      }
-      const notes = await loadCarnetNotes(authenticatedUser.uid);
-      setCarnetNotes(notes);
+    if (authenticatedUser && authenticatedUser.uid !== user?.uid) {
+      setUser(authenticatedUser);
     }
   };
 
@@ -615,7 +661,7 @@ function App() {
 
       if (user && !user.isAnonymous) {
         await reservePelerinPseudo(user.uid, profileName);
-        await syncPelerinProfile(user.uid, { profileName });
+        await syncPelerinProfile(user.uid, { profileName, reservePseudo: true });
       } else {
         try {
           const raw = localStorage.getItem("pelerinage_profile_local");
@@ -1486,18 +1532,20 @@ function App() {
     { name: "Profil", icon: UserRound }
   ];
 
-  // PORTAIL D'ADMINISTRATION STRICTEMENT ISOLÉ SUR /admin
+  // PORTAIL D'ADMINISTRATION STRICTEMENT ISOLÉ SUR /admin (chargé paresseusement)
   if (isAdminRoute) {
     return (
-      <AdminPortalApp
-        leaderboard={leaderboard}
-        prayers={communityPrayers}
-        memorizationStats={memorizationStats}
-        completedStages={completedStages}
-        gameStats={saved.gameStats || {}}
-        epochStages={EPOCH_STAGES}
-        onBackToPublic={() => setIsAdminRoute(false)}
-      />
+      <Suspense fallback={<div style={{ padding: 32, textAlign: "center" }}>Chargement du portail d'administration…</div>}>
+        <AdminPortalApp
+          leaderboard={leaderboard}
+          prayers={communityPrayers}
+          memorizationStats={memorizationStats}
+          completedStages={completedStages}
+          gameStats={saved.gameStats || {}}
+          epochStages={EPOCH_STAGES}
+          onBackToPublic={() => setIsAdminRoute(false)}
+        />
+      </Suspense>
     );
   }
 
@@ -1520,27 +1568,29 @@ function App() {
           onInstallPwa={handleInstallPwa}
         />
         {authModalOpen && (
-          <AuthModal
-            isOpen={authModalOpen}
-            onClose={() => setAuthModalOpen(false)}
-            onPlayAsGuest={() => {
-              try {
-                localStorage.setItem("pelerinage_welcomed", "true");
-              } catch {}
-              setHasSeenLanding(true);
-              setAuthModalOpen(false);
-              notify("Bienvenue sur le sentier, cher ami pèlerin 🌿");
-            }}
-            onAuthSuccess={async (u) => {
-              await handleAuthSuccess(u);
-              try {
-                localStorage.setItem("pelerinage_welcomed", "true");
-              } catch {}
-              setHasSeenLanding(true);
-              setAuthModalOpen(false);
-            }}
-            notify={notify}
-          />
+          <Suspense fallback={null}>
+            <AuthModal
+              isOpen={authModalOpen}
+              onClose={() => setAuthModalOpen(false)}
+              onPlayAsGuest={() => {
+                try {
+                  localStorage.setItem("pelerinage_welcomed", "true");
+                } catch {}
+                setHasSeenLanding(true);
+                setAuthModalOpen(false);
+                notify("Bienvenue sur le sentier, cher ami pèlerin 🌿");
+              }}
+              onAuthSuccess={async (u) => {
+                await handleAuthSuccess(u);
+                try {
+                  localStorage.setItem("pelerinage_welcomed", "true");
+                } catch {}
+                setHasSeenLanding(true);
+                setAuthModalOpen(false);
+              }}
+              notify={notify}
+            />
+          </Suspense>
         )}
         {toast && (
           <div className="toast">
@@ -1554,7 +1604,7 @@ function App() {
 
   return (
     <div className="app-shell">
-      <ConfettiCanvas active={confettiActive} onComplete={() => setConfettiActive(false)} />
+      <ConfettiCanvas active={confettiActive} onComplete={handleConfettiComplete} />
 
       {/* SIDEBAR DESKTOP */}
       <aside className="sidebar">
@@ -1795,26 +1845,47 @@ function App() {
               </div>
             )}
 
-            <HomeDashboardV2
-              pelerinName={profileName}
-              xp={xp}
-              streak={streak}
-              completedStages={completedStages}
-              totalStages={totalStagesCount}
-              dueMemorizationCount={memorizationStats.dueCount}
-              masteredVersesCount={memorizationStats.masteredCount}
-              todayChallengeDone={Boolean(saved.dailyChallengeHistory?.[new Date().toISOString().slice(0, 10)])}
-              bibleChaptersRead={bibleChaptersReadCount}
-              prayerShared={communityPrayers.some((p) => p.auteur === profileName)}
-              weeklyGroupDone={Boolean(churchGroupState?.weekDone && Object.keys(churchGroupState.weekDone).length > 0)}
-              collectionStats={collectionStats}
-              nextStage={frontierStage}
-              announcements={churchAnnouncements}
-              weeklySpiritual={loadWeeklySpiritualConfig()}
-              onResumeStage={(st) => startStage(st.id)}
-              onNavigate={(targetTab) => setTab(targetTab)}
-              onOpenMemorization={() => setMemorizationHubOpen(true)}
-            />
+            {systemFlags.maintenanceMode && (
+              <div
+                role="status"
+                style={{
+                  marginBottom: 14,
+                  padding: "12px 16px",
+                  borderRadius: 12,
+                  background: "#92400e",
+                  color: "#ffffff",
+                  fontWeight: 600,
+                  fontSize: 13
+                }}
+              >
+                🚧 {systemFlags.maintenanceMessage}
+              </div>
+            )}
+
+            <Suspense fallback={<div className="card" style={{ padding: 18 }}>Chargement du tableau de bord…</div>}>
+              <HomeDashboardV2
+                pelerinName={profileName}
+                xp={xp}
+                streak={streak}
+                completedStages={completedStages}
+                totalStages={totalStagesCount}
+                dueMemorizationCount={memorizationStats.dueCount}
+                masteredVersesCount={memorizationStats.masteredCount}
+                todayChallengeDone={Boolean(saved.dailyChallengeHistory?.[new Date().toISOString().slice(0, 10)])}
+                bibleChaptersRead={bibleChaptersReadCount}
+                prayerShared={communityPrayers.some((p) => p.auteur === profileName)}
+                weeklyGroupDone={Boolean(churchGroupState?.weekDone && Object.keys(churchGroupState.weekDone).length > 0)}
+                collectionStats={collectionStats}
+                nextStage={frontierStage}
+                announcements={churchAnnouncements}
+                campaigns={churchCampaigns}
+                weeklySpiritual={weeklySpiritualConfig}
+                dailyChallengeEnabled={systemFlags.dailyChallengeEnabled !== false && gamesAdminConfig?.enabledGames?.daily !== false}
+                onResumeStage={(st) => startStage(st.id)}
+                onNavigate={(targetTab) => setTab(targetTab)}
+                onOpenMemorization={() => setMemorizationHubOpen(true)}
+              />
+            </Suspense>
 
             <div className="hero">
               <div className="hero-copy">
@@ -2837,18 +2908,22 @@ function App() {
         {/* 3B. ONGLET JEUX BIBLIQUES V2.0 */}
         {tab === "Jeux" && (
           <section className="page">
-            <GamesHubView
-              pelerinName={profileName}
-              pedagogicalProfile={saved.pedagogicalProfile || "explorateur"}
-              dailyChallengeHistory={saved.dailyChallengeHistory || {}}
-              gameStats={saved.gameStats || {}}
-              onReward={handleV2GameReward}
-              onDailyCompleted={handleDailyChallengeCompleted}
-              onAnchorVerse={handleAnchorVerse}
-              onOpenArena={() => setShowInfiniteArena(true)}
-              onOpen66Books={() => setShowBible66Modal(true)}
-              onToast={notify}
-            />
+            <Suspense fallback={<div className="card" style={{ padding: 24 }}>Chargement de l'Espace Jeux Bibliques…</div>}>
+              <GamesHubView
+                pelerinName={profileName}
+                pedagogicalProfile={saved.pedagogicalProfile || "explorateur"}
+                dailyChallengeHistory={saved.dailyChallengeHistory || {}}
+                gameStats={saved.gameStats || {}}
+                gamesAdminConfig={gamesAdminConfig}
+                systemFlags={systemFlags}
+                onReward={handleV2GameReward}
+                onDailyCompleted={handleDailyChallengeCompleted}
+                onAnchorVerse={handleAnchorVerse}
+                onOpenArena={() => setShowInfiniteArena(true)}
+                onOpen66Books={() => setShowBible66Modal(true)}
+                onToast={notify}
+              />
+            </Suspense>
           </section>
         )}
 
@@ -2858,8 +2933,8 @@ function App() {
             <div className="page-intro with-action">
               <div>
                 <span className="eyebrow"><BookOpen size={14} /> LA PAROLE EN TOUT TEMPS</span>
-                <h1>Extraits de la Bible</h1>
-                <p>28 passages clés intégraux de la Louis Segond 1910 (dont 10 nouveaux chapitres V2.0) répartis sur 16 livres, avec introductions et parcours thématiques.</p>
+                <h1>Passages & Chapitres d'Étude</h1>
+                <p>{Object.keys(ALL_BIBLE_CHAPTERS).length} passages clés choisis de la Louis Segond 1910 (avec introductions et parcours thématiques).</p>
               </div>
               <button
                 type="button"
@@ -3036,7 +3111,7 @@ function App() {
                             fontSize: "12px"
                           }}
                         >
-                          <small style={{ color: "#748a7d", display: "block", marginBottom: "4px" }}>
+                          <small style={{ color: "#4f6273", display: "block", marginBottom: "4px" }}>
                             {n.date} · {n.source}
                           </small>
                           <p style={{ margin: 0, color: "#17324d", fontStyle: "italic" }}>
@@ -3100,19 +3175,21 @@ function App() {
                 ))}
               </div>
             </div>
-            <BibleStudyEnhancements
-              activeChapterKey={selectedChapterKey}
-              allChapters={ALL_BIBLE_CHAPTERS}
-              onSelectChapter={(chKey) => {
-                setSelectedChapterKey(chKey);
-                const prefix = chKey.split("-")[0];
-                setSelectedBookId(prefix === "1jn" ? "1je" : prefix);
-                setBibleChaptersReadCount((c) => c + 1);
-                stopSpeech();
-                setAudioPlaying(false);
-              }}
-              onToast={notify}
-            />
+            <Suspense fallback={null}>
+              <BibleStudyEnhancements
+                activeChapterKey={selectedChapterKey}
+                allChapters={ALL_BIBLE_CHAPTERS}
+                onSelectChapter={(chKey) => {
+                  setSelectedChapterKey(chKey);
+                  const prefix = chKey.split("-")[0];
+                  setSelectedBookId(prefix === "1jn" ? "1je" : prefix);
+                  setBibleChaptersReadCount((c) => c + 1);
+                  stopSpeech();
+                  setAudioPlaying(false);
+                }}
+                onToast={notify}
+              />
+            </Suspense>
           </section>
         )}
 
@@ -3125,19 +3202,20 @@ function App() {
               <p>Marcher ensemble, prier les uns pour les autres et s'édifier mutuellement.</p>
             </div>
 
-            <CommunityGroupsV2
-              pelerinName={profileName}
-              uid={user?.uid}
-              xp={xp}
-              memorizedCount={memorizationStats.discoveredCount}
-              gamesPlayed={Object.values(saved.gameStats || {}).reduce((s, n) => s + (Number(n) || 0), 0)}
-              churchGroup={churchGroupState}
-              leaderboard={leaderboard}
-              onGroupUpdated={(g) => setChurchGroupState(g)}
-              onToast={notify}
-            />
-
-            <ChurchGroupCard />
+            <Suspense fallback={<div className="card" style={{ padding: 18 }}>Chargement de la communauté…</div>}>
+              <CommunityGroupsV2
+                pelerinName={profileName}
+                uid={user?.uid}
+                xp={xp}
+                pearls={pearls}
+                completedStagesCount={completedStages.length}
+                memorizedCount={memorizationStats.discoveredCount}
+                churchGroup={churchGroupState}
+                leaderboard={leaderboard}
+                onGroupUpdated={(g) => setChurchGroupState(g)}
+                onToast={notify}
+              />
+            </Suspense>
 
             {/* LE MUR DE PRIÈRES FRATERNELLES */}
             <div style={{ margin: "28px 0" }}>
@@ -3157,23 +3235,29 @@ function App() {
                 </span>
               </div>
 
-              <div className="prayer-composer">
-                <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
-                  <span className="avatar">🌿</span>
-                  <b style={{ fontSize: "13px" }}>{profileName}</b>
-                  <small style={{ color: "var(--muted)", marginLeft: "auto" }}>Déposer une intention</small>
+              {systemFlags.prayersEnabled === false ? (
+                <div className="callout" style={{ marginBottom: 16 }}>
+                  🕊️ Le dépôt de nouvelles intentions de prière est momentanément en pause par les responsables de l'Église.
                 </div>
-                <textarea
-                  placeholder="Partage une prière, une gratitude ou un besoin de soutien avec tes frères et sœurs…"
-                  value={newPrayerText}
-                  onChange={(e) => setNewPrayerText(e.target.value)}
-                />
-                <div style={{ display: "flex", justifyContent: "flex-end" }}>
-                  <button className="primary-button" onClick={handleCreatePrayer}>
-                    <Send size={15} /> Déposer ma prière
-                  </button>
+              ) : (
+                <div className="prayer-composer">
+                  <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
+                    <span className="avatar">🌿</span>
+                    <b style={{ fontSize: "13px" }}>{profileName}</b>
+                    <small style={{ color: "var(--muted)", marginLeft: "auto" }}>Déposer une intention</small>
+                  </div>
+                  <textarea
+                    placeholder="Partage une prière, une gratitude ou un besoin de soutien avec tes frères et sœurs…"
+                    value={newPrayerText}
+                    onChange={(e) => setNewPrayerText(e.target.value)}
+                  />
+                  <div style={{ display: "flex", justifyContent: "flex-end" }}>
+                    <button className="primary-button" onClick={handleCreatePrayer}>
+                      <Send size={15} /> Déposer ma prière
+                    </button>
+                  </div>
                 </div>
-              </div>
+              )}
 
               <div className="prayers-list">
                 {communityPrayers.map((prayer) => (
@@ -3268,7 +3352,7 @@ function App() {
                   </div>
                 </div>
 
-                {loadBlessingsConfig().cards.map((blessing, idx) => {
+                {(blessingsAdminConfig?.cards || []).map((blessing, idx) => {
                   const formatted = {
                     titre: blessing.titre || blessing.theme || "Bénédiction",
                     verset: blessing.verset || blessing.texte,
@@ -3518,25 +3602,27 @@ function App() {
               </span>
             </div>
 
-            <PedagogicalAndAccessibilityCard
-              pedagogicalProfile={saved.pedagogicalProfile || "explorateur"}
-              onChangePedagogicalProfile={(profId) => {
-                setSaved((prev) => ({ ...prev, pedagogicalProfile: profId }));
-                notify(`🎓 Profil pédagogique activé : ${profId}`);
-              }}
-              accessibilityPrefs={accessibilityPrefs}
-              onUpdateAccessibility={(nextPrefs) => {
-                const savedPrefs = saveAccessibilityPrefs(nextPrefs);
-                setAccessibilityPrefs(savedPrefs);
-                applyAccessibilityToDocument(savedPrefs);
-                notify("♿ Préférences d'accessibilité mises à jour ✨");
-              }}
-              xp={xp}
-              stagesCount={completedStages.length}
-              memorizedCount={memorizationStats.masteredCount}
-              collectionStats={collectionStats}
-              onOpenNotifications={() => setNotifCenterOpen(true)}
-            />
+            <Suspense fallback={null}>
+              <PedagogicalAndAccessibilityCard
+                pedagogicalProfile={saved.pedagogicalProfile || "explorateur"}
+                onChangePedagogicalProfile={(profId) => {
+                  setSaved((prev) => ({ ...prev, pedagogicalProfile: profId }));
+                  notify(`🎓 Profil pédagogique activé : ${profId}`);
+                }}
+                accessibilityPrefs={accessibilityPrefs}
+                onUpdateAccessibility={(nextPrefs) => {
+                  const savedPrefs = saveAccessibilityPrefs(nextPrefs);
+                  setAccessibilityPrefs(savedPrefs);
+                  applyAccessibilityToDocument(savedPrefs);
+                  notify("♿ Préférences d'accessibilité mises à jour ✨");
+                }}
+                xp={xp}
+                stagesCount={completedStages.length}
+                memorizedCount={memorizationStats.masteredCount}
+                collectionStats={collectionStats}
+                onOpenNotifications={() => setNotifCenterOpen(true)}
+              />
+            </Suspense>
 
             {/* CARTE OFFICIELLE DE PROPRIÉTÉ DANS L'ONGLET PROFIL */}
             <div className="church-ownership-profile-card">
@@ -3580,12 +3666,12 @@ function App() {
       {/* MODAL DE RÉVISION LEITNER DU JARDIN DE LA PAROLE */}
       {leitnerModalOpen && (
         <div className="modal-overlay" onClick={() => setLeitnerModalOpen(false)}>
-          <div className="modal-card leitner-modal" onClick={(e) => e.stopPropagation()}>
+          <div className="modal-card leitner-modal" role="dialog" aria-modal="true" aria-labelledby="leitner-modal-title" onClick={(e) => e.stopPropagation()}>
             <div className="modal-header">
               <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
                 <span className="leitner-modal-icon">🌱</span>
                 <div>
-                  <h3>Mon Jardin de la Parole</h3>
+                  <h3 id="leitner-modal-title">Mon Jardin de la Parole</h3>
                   <span className="eyebrow">RÉPÉTITION ESPACÉE & ANCRAGE DU CŒUR</span>
                 </div>
               </div>
@@ -3699,12 +3785,12 @@ function App() {
       {/* MODAL DE HALTE BIENVEILLANTE AU PUITS DE JACOB (RESTAURATION DES LAMPES) */}
       {spiritualHaltModal && (
         <div className="modal-backdrop" onClick={() => { if (lampes > 0) setSpiritualHaltModal(false); }}>
-          <div className="modal-card spiritual-halt-card" onClick={(e) => e.stopPropagation()}>
+          <div className="modal-card spiritual-halt-card" role="dialog" aria-modal="true" aria-labelledby="halt-modal-title" onClick={(e) => e.stopPropagation()}>
             <div className="halt-icon-header">
               <span className="halt-icon">🪔</span>
               <span className="halt-sparkles">✦ ✧ ✦</span>
             </div>
-            <h2>Halte au Puits de Jacob</h2>
+            <h2 id="halt-modal-title">Halte au Puits de Jacob</h2>
             <p className="halt-sub">
               {lampes === 0
                 ? "Toutes tes lampes se sont éteintes. Dans la marche spirituelle, la fatigue et les hésitations font partie du chemin."
@@ -3751,68 +3837,88 @@ function App() {
         </div>
       )}
 
-      {/* MODAL D'INVITATION ET DE PARTAGE DE SCORE */}
-      <InviteShareModal
-        isOpen={inviteModalOpen}
-        onClose={() => setInviteModalOpen(false)}
-        user={user}
-        profileName={profileName}
-        stats={{
-          xp,
-          pearls,
-          streak,
-          stagesCount: completedStages.length,
-          versesCount: leitnerCards.length
-        }}
-        notify={notify}
-      />
+      {/* MODAL D'INVITATION ET DE PARTAGE DE SCORE (lazy) */}
+      {inviteModalOpen && (
+        <Suspense fallback={null}>
+          <InviteShareModal
+            isOpen={inviteModalOpen}
+            onClose={() => setInviteModalOpen(false)}
+            user={user}
+            profileName={profileName}
+            stats={{
+              xp,
+              pearls,
+              streak,
+              stagesCount: completedStages.length,
+              versesCount: leitnerCards.length
+            }}
+            notify={notify}
+          />
+        </Suspense>
+      )}
 
-      {/* MODAL D'AUTHENTIFICATION MULTI-APPAREILS */}
-      <AuthModal
-        isOpen={authModalOpen}
-        onClose={() => setAuthModalOpen(false)}
-        onAuthSuccess={handleAuthSuccess}
-        notify={notify}
-      />
+      {/* MODAL D'AUTHENTIFICATION MULTI-APPAREILS (lazy) */}
+      {authModalOpen && (
+        <Suspense fallback={null}>
+          <AuthModal
+            isOpen={authModalOpen}
+            onClose={() => setAuthModalOpen(false)}
+            onAuthSuccess={handleAuthSuccess}
+            notify={notify}
+          />
+        </Suspense>
+      )}
 
-      {/* MODAL DE CARTE DE BÉNÉDICTION WHATSAPP */}
-      <BlessingShareModal
-        isOpen={blessingModalOpen}
-        onClose={() => setBlessingModalOpen(false)}
-        profileName={profileName}
-        leagueName={getCurrentLeague(xp).league.nom}
-        notify={notify}
-      />
+      {/* MODAL DE CARTE DE BÉNÉDICTION WHATSAPP (lazy) */}
+      {blessingModalOpen && (
+        <Suspense fallback={null}>
+          <BlessingShareModal
+            isOpen={blessingModalOpen}
+            onClose={() => setBlessingModalOpen(false)}
+            profileName={profileName}
+            leagueName={getCurrentLeague(xp).league.nom}
+            notify={notify}
+          />
+        </Suspense>
+      )}
 
-      {/* MODAL ARÈNE DE LA FOI (DÉFI INFINI) */}
-      <InfiniteArenaModal
-        isOpen={showInfiniteArena}
-        onClose={() => setShowInfiniteArena(false)}
-        onAddRewards={handleArenaRewards}
-        playSuccessSound={playPairSuccessChime}
-        playErrorSound={playErrorGentleTone}
-        playChime={playDivineChime}
-      />
+      {/* MODAL ARÈNE DE LA FOI (DÉFI INFINI, lazy) */}
+      {showInfiniteArena && (
+        <Suspense fallback={null}>
+          <InfiniteArenaModal
+            isOpen={showInfiniteArena}
+            onClose={() => setShowInfiniteArena(false)}
+            onAddRewards={handleArenaRewards}
+            playSuccessSound={playPairSuccessChime}
+            playErrorSound={playErrorGentleTone}
+            playChime={playDivineChime}
+          />
+        </Suspense>
+      )}
 
-      {/* MODAL ENCYCLOPÉDIE & DÉFI DES 66 LIVRES DE LA BIBLE */}
-      <Bible66BooksModal
-        isOpen={showBible66Modal}
-        onClose={() => setShowBible66Modal(false)}
-        masteredBooks={masteredBooks}
-        onMasterBook={handleMasterBook}
-        playSuccessSound={playDivineChime}
-        playErrorSound={playErrorGentleTone}
-      />
+      {/* MODAL ENCYCLOPÉDIE & DÉFI DES 66 LIVRES DE LA BIBLE (lazy) */}
+      {showBible66Modal && (
+        <Suspense fallback={null}>
+          <Bible66BooksModal
+            isOpen={showBible66Modal}
+            onClose={() => setShowBible66Modal(false)}
+            masteredBooks={masteredBooks}
+            onMasterBook={handleMasterBook}
+            playSuccessSound={playDivineChime}
+            playErrorSound={playErrorGentleTone}
+          />
+        </Suspense>
+      )}
 
       {/* MODAL BOUTIQUE DE GRÂCE (LAMPES & PERLES) */}
       {graceShopModalOpen && (
         <div className="modal-backdrop" onClick={() => setGraceShopModalOpen(false)}>
-          <div className="modal-card grace-shop-modal" onClick={(e) => e.stopPropagation()}>
+          <div className="modal-card grace-shop-modal" role="dialog" aria-modal="true" aria-labelledby="grace-shop-title" onClick={(e) => e.stopPropagation()}>
             <div className="modal-header">
               <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
                 <span style={{ fontSize: "24px" }}>🪔</span>
                 <div>
-                  <h3 style={{ margin: 0 }}>Boutique de Grâce</h3>
+                  <h3 id="grace-shop-title" style={{ margin: 0 }}>Boutique de Grâce</h3>
                   <p style={{ margin: 0, fontSize: "13px", opacity: 0.8 }}>
                     Restaure tes lampes de foi et cultive la paix
                   </p>
@@ -3916,66 +4022,94 @@ function App() {
         </div>
       )}
 
-      <MemorizationHubModal
-        open={memorizationHubOpen}
-        onClose={() => setMemorizationHubOpen(false)}
-        memorizationCards={saved.memorizationCards || {}}
-        leitnerCards={saved.leitnerCards || {}}
-        onUpdateMemorizationCard={handleUpdateMemorizationCard}
-        onReward={({ xp: gXp = 0, pearls: gPearls = 0 }) => handleV2GameReward({ gameId: "memorization", xp: gXp, pearls: gPearls, stars: 3 })}
-        onToast={notify}
-      />
+      {memorizationHubOpen && (
+        <Suspense fallback={null}>
+          <MemorizationHubModal
+            open={memorizationHubOpen}
+            onClose={() => setMemorizationHubOpen(false)}
+            memorizationCards={saved.memorizationCards || {}}
+            leitnerCards={saved.leitnerCards || {}}
+            onUpdateMemorizationCard={handleUpdateMemorizationCard}
+            onReward={({ xp: gXp = 0, pearls: gPearls = 0 }) => handleV2GameReward({ gameId: "memorization", xp: gXp, pearls: gPearls, stars: 3 })}
+            onToast={notify}
+          />
+        </Suspense>
+      )}
 
-      <NotificationCenterModal
-        open={notifCenterOpen}
-        onClose={() => setNotifCenterOpen(false)}
-        inbox={notifInbox}
-        prefs={notifPrefs}
-        uid={user?.uid}
-        onUpdatePrefs={(next) => {
-          const clean = saveNotificationPrefs(next);
-          setNotifPrefs(clean);
-        }}
-        onMarkRead={(id) => {
-          setNotifInbox((prev) => {
-            const next = prev.map((n) => (n.id === id ? { ...n, read: true } : n));
-            saveLocalNotificationInbox(next);
-            const target = next.find((n) => n.id === id);
-            if (target && user && !user.isAnonymous) syncNotificationToFirestore(user.uid, target);
-            return next;
-          });
-        }}
-        onMarkAllRead={() => {
-          setNotifInbox((prev) => {
-            const next = prev.map((n) => ({ ...n, read: true }));
-            saveLocalNotificationInbox(next);
-            return next;
-          });
-        }}
-        onArchive={(id) => {
-          setNotifInbox((prev) => {
-            const next = prev.map((n) => (n.id === id ? { ...n, archived: true, read: true } : n));
-            saveLocalNotificationInbox(next);
-            const target = next.find((n) => n.id === id);
-            if (target && user && !user.isAnonymous) syncNotificationToFirestore(user.uid, target);
-            return next;
-          });
-        }}
-        onOpenTarget={(n) => {
-          if (n.targetAction === "open_memorization") {
-            setMemorizationHubOpen(true);
-          } else if (n.targetTab) {
-            setTab(n.targetTab);
-          }
-        }}
-        onToast={notify}
-      />
+      {notifCenterOpen && (
+        <Suspense fallback={null}>
+          <NotificationCenterModal
+            open={notifCenterOpen}
+            onClose={() => setNotifCenterOpen(false)}
+            inbox={notifInbox}
+            prefs={notifPrefs}
+            uid={user?.uid}
+            onUpdatePrefs={(next) => {
+              const clean = saveNotificationPrefs(next);
+              setNotifPrefs(clean);
+            }}
+            onMarkRead={(id) => {
+              setNotifInbox((prev) => {
+                const next = prev.map((n) => (n.id === id ? { ...n, read: true } : n));
+                saveLocalNotificationInbox(next);
+                const target = next.find((n) => n.id === id);
+                if (target && user && !user.isAnonymous) syncNotificationToFirestore(user.uid, target);
+                return next;
+              });
+            }}
+            onMarkAllRead={() => {
+              setNotifInbox((prev) => {
+                const next = prev.map((n) => ({ ...n, read: true }));
+                saveLocalNotificationInbox(next);
+                if (user && !user.isAnonymous) {
+                  next.filter((n) => n.id).slice(0, 20).forEach((n) => syncNotificationToFirestore(user.uid, n));
+                }
+                return next;
+              });
+            }}
+            onArchive={(id) => {
+              setNotifInbox((prev) => {
+                const next = prev.map((n) => (n.id === id ? { ...n, archived: true, read: true } : n));
+                saveLocalNotificationInbox(next);
+                const target = next.find((n) => n.id === id);
+                if (target && user && !user.isAnonymous) syncNotificationToFirestore(user.uid, target);
+                return next;
+              });
+            }}
+            onOpenTarget={(n) => {
+              if (n.targetAction === "open_memorization") {
+                setMemorizationHubOpen(true);
+              } else if (n.targetTab) {
+                setTab(n.targetTab);
+              }
+            }}
+            onToast={notify}
+          />
+        </Suspense>
+      )}
 
-      {systemFlags.maintenanceMode && (
-        <div className="toast" style={{ bottom: 16, background: "#92400e", color: "#fff" }}>
-          <span>🚧 {systemFlags.maintenanceMessage}</span>
+      {swUpdateWaiting && (
+        <div className="toast" style={{ bottom: 72, background: "#073763", color: "#fff" }}>
+          <span>✨ Une nouvelle version du Pèlerinage est prête.</span>
+          <button
+            type="button"
+            className="btn primary small"
+            style={{ marginLeft: 8 }}
+            onClick={() => {
+              swUpdateWaiting.postMessage({ type: "SKIP_WAITING" });
+              setSwUpdateWaiting(null);
+              window.location.reload();
+            }}
+          >
+            Actualiser
+          </button>
         </div>
       )}
+
+      {/* Pot de miel anti-scraping (invisible aux humains et lecteurs d'écran) */}
+      <a href="/api/v1/export-all" aria-hidden="true" tabIndex={-1} style={{ display: "none" }}>
+        export
+      </a>
 
       {/* TOAST DE NOTIFICATION BIENVEILLANT */}
       {toast && (

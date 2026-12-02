@@ -244,14 +244,20 @@ test("Scénario 4: Poursuite du parcours hors ligne et réconciliation parfaite 
 test("Scénario 5: Confidentialité et herméticité du Carnet spirituel personnel entre comptes", () => {
   // Simulateur formel de validation des règles de sécurité Firestore de firestore.rules
   const simulateFirestoreAccess = ({ path, operation, authUser }) => {
-    // Règle 1: Profil public
+    // Règle 1: Profil privé pèlerin (/pelerins/{uid}) — lecture & écriture strictement réservées au propriétaire
     const profileMatch = path.match(/^\/pelerins\/([a-zA-Z0-9_-]+)$/);
     if (profileMatch) {
       const targetUid = profileMatch[1];
+      const isOwner = authUser !== null && authUser.uid === targetUid;
+      return { allowed: isOwner, reason: isOwner ? "Propriétaire légitime" : "Profil privé protégé" };
+    }
+
+    // Règle 1b: Classement public sans PII (/classement_pelerins/{uid})
+    const publicRankMatch = path.match(/^\/classement_pelerins\/([a-zA-Z0-9_-]+)$/);
+    if (publicRankMatch) {
+      const targetUid = publicRankMatch[1];
       if (operation === "read") return { allowed: true };
-      if (operation === "write") {
-        return { allowed: authUser !== null && authUser.uid === targetUid };
-      }
+      if (operation === "write") return { allowed: authUser !== null && authUser.uid === targetUid };
     }
 
     // Règle 2: Carnet spirituel intime : /pelerins/{uid}/carnet/{noteId}
@@ -302,13 +308,20 @@ test("Scénario 5: Confidentialité et herméticité du Carnet spirituel personn
   });
   assert.equal(accessAnon.allowed, false, "Un utilisateur non connecté ne peut pas lire le carnet");
 
-  // 5. En revanche, le profil public d'Alice (niveau, XP sur le classement) est visible par Bob
-  const accessBobProfile = simulateFirestoreAccess({
+  // 5. Bob ne peut PAS lire le profil privé /pelerins d'Alice, mais peut lire son classement public /classement_pelerins
+  const accessBobPrivateProfile = simulateFirestoreAccess({
     path: "/pelerins/user_alice_123",
     operation: "read",
     authUser: bob
   });
-  assert.equal(accessBobProfile.allowed, true, "Le profil pèlerin est lisible pour le classement fraternel");
+  assert.equal(accessBobPrivateProfile.allowed, false, "Le profil privé /pelerins ne doit jamais être lisible par un tiers");
+
+  const accessBobPublicRank = simulateFirestoreAccess({
+    path: "/classement_pelerins/user_alice_123",
+    operation: "read",
+    authUser: bob
+  });
+  assert.equal(accessBobPublicRank.allowed, true, "Le classement public sans PII est lisible pour la fraternité");
 });
 
 // =========================================================================

@@ -16,6 +16,7 @@ import {
   Flame
 } from "lucide-react";
 import { sendInviteEmail } from "../services/brevoMailer";
+import { useAccessibleModal } from "../hooks/useAccessibleModal.js";
 
 export default function InviteShareModal({
   isOpen,
@@ -32,6 +33,7 @@ export default function InviteShareModal({
   const [personalMessage, setPersonalMessage] = useState("");
   const [sendingEmail, setSendingEmail] = useState(false);
   const [emailStatus, setEmailStatus] = useState(null);
+  const modalRef = useAccessibleModal(Boolean(isOpen), onClose);
 
   const emailInputId = useId();
   const nameInputId = useId();
@@ -138,15 +140,22 @@ export default function InviteShareModal({
   };
 
   return (
-    <div className="modal-overlay" onClick={onClose} role="dialog" aria-modal="true">
-      <div className="modal-card invite-share-modal" onClick={(e) => e.stopPropagation()}>
+    <div className="modal-overlay" onClick={onClose}>
+      <div
+        ref={modalRef}
+        className="modal-card invite-share-modal"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="invite-share-title"
+        onClick={(e) => e.stopPropagation()}
+      >
         {/* HEADER */}
         <div className="modal-header">
           <div style={{ display: "flex", alignItems: "center", gap: "12px" }}>
             <span className="invite-modal-icon">🤝</span>
             <div>
-              <h3 style={{ margin: 0, fontSize: "18px" }}>Inviter un ami & Partager mon score</h3>
-              <span className="eyebrow" style={{ color: "#159447" }}>FRATERNITÉ & COMMUNION DE FOI</span>
+              <h3 id="invite-share-title" style={{ margin: 0, fontSize: "18px" }}>Inviter un ami & Partager mon score</h3>
+              <span className="eyebrow" style={{ color: "#117a3b" }}>FRATERNITÉ & COMMUNION DE FOI</span>
             </div>
           </div>
           <button className="icon-close" onClick={onClose} aria-label="Fermer la boîte de dialogue">

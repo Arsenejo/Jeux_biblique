@@ -58,9 +58,15 @@ export function loadGroup() {
     if (!parsed || typeof parsed !== "object" || !parsed.code) return null;
     return {
       code: normalizeGroupCode(parsed.code),
-      nom: String(parsed.nom || "Groupe de maison").slice(0, 40),
+      nom: String(parsed.nom || "Groupe de maison").slice(0, 50),
       createdAt: Number(parsed.createdAt) || Date.now(),
-      weekDone: parsed.weekDone && typeof parsed.weekDone === "object" ? parsed.weekDone : {}
+      weekDone: parsed.weekDone && typeof parsed.weekDone === "object" ? parsed.weekDone : {},
+      ...(parsed.ownerUid ? { ownerUid: String(parsed.ownerUid) } : {}),
+      ...(parsed.ownerName ? { ownerName: String(parsed.ownerName).slice(0, 30) } : {}),
+      ...(Array.isArray(parsed.members) ? { members: parsed.members } : {}),
+      ...(parsed.challengeProgress && typeof parsed.challengeProgress === "object"
+        ? { challengeProgress: parsed.challengeProgress }
+        : {})
     };
   } catch {
     return null;

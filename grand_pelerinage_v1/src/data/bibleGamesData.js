@@ -1021,19 +1021,38 @@ export const EXTENDED_BIBLE_CHAPTERS = {
     versets: [
       { num: 1, texte: "Heureux l'homme qui ne marche pas selon le conseil des méchants, qui ne s'arrête pas sur la voie des pécheurs, et qui ne s'assied pas en compagnie des moqueurs,", cle: true },
       { num: 2, texte: "Mais qui trouve son plaisir dans la loi de l'Éternel, et qui la médite jour et nuit !", cle: true },
-      { num: 3, texte: "Il est comme un arbre planté près d'un courant d'eau, qui donne son fruit en sa saison, et dont le feuillage ne se flétrit point : tout ce qu'il fait lui réussit.", cle: true }
+      { num: 3, texte: "Il est comme un arbre planté près d'un courant d'eau, qui donne son fruit en sa saison, et dont le feuillage ne se flétrit point : tout ce qu'il fait lui réussit.", cle: true },
+      { num: 4, texte: "Il n'en est pas ainsi des méchants : ils sont comme la paille que le vent dissipe." },
+      { num: 5, texte: "C'est pourquoi les méchants ne résistent pas au jour du jugement, ni les pécheurs dans l'assemblée des justes ;" },
+      { num: 6, texte: "Car l'Éternel connaît la voie des justes, et la voie des pécheurs mène à la ruine.", cle: true }
     ]
   },
   "psa-121": {
-    titre: "Le secours vient de l'Éternel",
+    titre: "Le secours vient de l'Éternel (Chapitre complet)",
     livre: "Psaumes",
     chapitre: 121,
     testament: "Ancien Testament",
     versets: [
       { num: 1, texte: "Cantique des degrés. Je lève mes yeux vers les montagnes... D'où me viendra le secours ?", cle: true },
       { num: 2, texte: "Le secours me vient de l'Éternel, qui a fait les cieux et la terre.", cle: true },
-      { num: 5, texte: "L'Éternel est celui qui te garde, l'Éternel est ton ombre à ta main droite." },
+      { num: 3, texte: "Il ne permettra point que ton pied chancelle ; celui qui te garde ne sommeillera point." },
+      { num: 4, texte: "Voici, il ne sommeille ni ne dort, celui qui garde Israël." },
+      { num: 5, texte: "L'Éternel est celui qui te garde, l'Éternel est ton ombre à ta main droite.", cle: true },
+      { num: 6, texte: "Pendant le jour le soleil ne te frappera point, ni la lune pendant la nuit." },
+      { num: 7, texte: "L'Éternel te gardera de tout mal, il gardera ton âme ;", cle: true },
       { num: 8, texte: "L'Éternel gardera ton départ et ton arrivée, dès maintenant et à jamais.", cle: true }
+    ]
+  },
+  "jos-1": {
+    titre: "Fortifie-toi et prends courage",
+    livre: "Josué",
+    chapitre: 1,
+    testament: "Ancien Testament",
+    versets: [
+      { num: 6, texte: "Fortifie-toi et prends courage, car c'est toi qui mettras ce peuple en possession du pays que j'ai juré à leurs pères de leur donner." },
+      { num: 7, texte: "Fortifie-toi seulement et aie bon courage, en agissant fidèlement selon toute la loi que Moïse, mon serviteur, t'a prescrite ; ne t'en détourne ni à droite ni à gauche, afin de réussir dans tout ce que tu entreprendras." },
+      { num: 8, texte: "Que ce livre de la loi ne s'éloigne point de ta bouche ; médite-le jour et nuit, pour agir fidèlement selon tout ce qui y est écrit ; car c'est alors que tu auras du succès dans tes entreprises, c'est alors que tu réussiras.", cle: true },
+      { num: 9, texte: "Ne t'ai-je pas donné cet ordre : Fortifie-toi et prends courage ? Ne t'effraie point et ne t'épouvante point, car l'Éternel, ton Dieu, est avec toi dans tout ce que tu entreprendras.", cle: true }
     ]
   },
   "pro-3": {
@@ -1114,6 +1133,22 @@ export const EXTENDED_BIBLE_CHAPTERS = {
       { num: 22, texte: "Mettez en pratique la parole, et ne vous bornez pas à l'écouter, en vous trompant vous-mêmes par de faux raisonnements.", cle: true }
     ]
   },
+  "eph-6": {
+    titre: "Toutes les armes de Dieu",
+    livre: "Éphésiens",
+    chapitre: 6,
+    testament: "Nouveau Testament",
+    versets: [
+      { num: 10, texte: "Au reste, fortifiez-vous dans le Seigneur, et par sa force toute-puissante.", cle: true },
+      { num: 11, texte: "Revêtez-vous de toutes les armes de Dieu, afin de pouvoir tenir ferme contre les ruses du diable.", cle: true },
+      { num: 13, texte: "C'est pourquoi, prenez toutes les armes de Dieu, afin de pouvoir résister dans le mauvais jour, et tenir ferme après avoir tout surmonté." },
+      { num: 14, texte: "Tenez donc ferme : ayez à vos reins la vérité pour ceinture ; revêtez la cuirasse de la justice ;" },
+      { num: 15, texte: "mettez pour chaussure à vos pieds le zèle que donne l'Évangile de paix ;" },
+      { num: 16, texte: "prenez par-dessus tout cela le bouclier de la foi, avec lequel vous pourrez éteindre tous les traits enflammés du malin ;", cle: true },
+      { num: 17, texte: "prenez aussi le casque du salut, et l'épée de l'Esprit, qui est la parole de Dieu.", cle: true },
+      { num: 18, texte: "Faites en tout temps par l'Esprit toutes sortes de prières et de supplications. Veillez à cela avec une entière persévérance, et priez pour tous les saints." }
+    ]
+  },
   "1jn-4": {
     titre: "Dieu est amour",
     livre: "1 Jean",
@@ -1131,6 +1166,7 @@ export const BOOK_INTRODUCTIONS = {
   gen: { resume: "Livre des origines : création du monde, chute humaine, déluge, alliances avec Noé puis les patriarches Abraham, Isaac, Jacob et Joseph.", personnagesCles: ["Adam & Ève", "Noé", "Abraham", "Joseph"] },
   exo: { resume: "Récit fondateur de la délivrance d'Israël hors d'Égypte, de l'alliance du Sinaï et des dix commandements.", personnagesCles: ["Moïse", "Aaron", "Marie"] },
   deu: { resume: "Derniers discours de Moïse appelant le peuple à aimer l'Éternel de tout son cœur avant d'entrer en Terre promise.", personnagesCles: ["Moïse", "Josué"] },
+  jos: { resume: "Conduite du peuple d'Israël en Terre promise par la foi, la méditation constante de la Parole et la fidélité aux promesses de Dieu.", personnagesCles: ["Josué", "Caleb", "Rahab"] },
   psa: { resume: "Recueil de 150 cantiques et prières embrassant toutes les saisons de l'âme : louange, confiance, lamentation et espérance.", personnagesCles: ["David", "Asaph", "Fils de Koré"] },
   pro: { resume: "Trésor de sagesse pratique fondée sur la crainte respectueuse de l'Éternel dans la vie quotidienne.", personnagesCles: ["Salomon"] },
   esa: { resume: "Grande prophétie annonçant la sainteté de Dieu, la consolation d'Israël et la venue du Serviteur souffrant et du Prince de paix.", personnagesCles: ["Ésaïe"] },
@@ -1140,6 +1176,7 @@ export const BOOK_INTRODUCTIONS = {
   act: { resume: "Expansion vivante de l'Église par la puissance du Saint-Esprit, de Jérusalem jusqu'à Rome.", personnagesCles: ["Pierre", "Étienne", "Philippe", "Paul", "Barnabas"] },
   rom: { resume: "Exposé magistral de la justice de Dieu reçue par la foi et de la vie transformée dans l'Esprit.", personnagesCles: ["Paul"] },
   "1co": { resume: "Lettre aux croyants de Corinthe sur l'unité en Christ, la charité (ch. 13) et l'espérance de la résurrection (ch. 15).", personnagesCles: ["Paul", "Apollos"] },
+  eph: { resume: "Richesses de la grâce en Jésus-Christ, unité du corps de Christ et appel à revêtir toutes les armes de Dieu.", personnagesCles: ["Paul", "Tychique"] },
   phi: { resume: "Épître de la joie écrite depuis la prison, centrée sur l'humilité de Christ et la paix qui garde le cœur.", personnagesCles: ["Paul", "Timothée", "Épaphrodite"] },
   jac: { resume: "Lettre concrète reliant la foi vivante à la sagesse, la maîtrise de la parole et l'amour pratique envers les démunis.", personnagesCles: ["Jacques"] },
   "1jn": { resume: "Lettre apostolique attestant la lumière, la vérité et l'amour de Dieu manifestés en Jésus.", personnagesCles: ["Jean"] },

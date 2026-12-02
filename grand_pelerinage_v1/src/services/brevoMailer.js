@@ -5,6 +5,7 @@
  */
 
 import { validateCommunityMessage } from "./moderation.js";
+import { getFirebaseServices } from "./firebase.js";
 
 /**
  * Nettoie et échappe tout texte pour éviter toute injection HTML ou tentative de phishing dans les courriels
@@ -63,9 +64,19 @@ export function isBrevoConfigured() {
  */
 export async function sendBrevoEmail(payload) {
   try {
+    const headers = { "content-type": "application/json" };
+    try {
+      const { auth } = getFirebaseServices();
+      if (auth?.currentUser?.getIdToken) {
+        const idToken = await auth.currentUser.getIdToken();
+        if (idToken) headers.authorization = `Bearer ${idToken}`;
+      }
+    } catch {
+      /* session hors-ligne ou anonyme */
+    }
     const response = await fetch("/api/send-email", {
       method: "POST",
-      headers: { "content-type": "application/json" },
+      headers,
       body: JSON.stringify(payload)
     });
     const data = await response.json().catch(() => ({}));
@@ -122,10 +133,10 @@ export async function sendInviteEmail({
     }
   }
 
-  const rawUrl = inviteUrl || (typeof window !== "undefined" ? window.location.href : "https://legrandpelerinage.fr");
+  const rawUrl = inviteUrl || (typeof window !== "undefined" ? window.location.href : "https://jeux-eeag.vercel.app");
   const safeUrl = rawUrl.startsWith("http://") || rawUrl.startsWith("https://")
     ? rawUrl
-    : "https://legrandpelerinage.fr";
+    : "https://jeux-eeag.vercel.app";
 
   return sendBrevoEmail({
     kind: "invite",

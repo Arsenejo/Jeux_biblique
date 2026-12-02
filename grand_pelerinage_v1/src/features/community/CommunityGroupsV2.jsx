@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useState, useRef } from "react";
 import {
   COLLECTIVE_CHALLENGES,
   createCloudChurchGroup,
@@ -8,18 +8,19 @@ import {
 
 const LEADERBOARD_MODES = [
   { id: "general", label: "🏆 Général (XP)" },
-  { id: "weekly", label: "📅 Semaine" },
+  { id: "stages", label: "🗺️ Étapes" },
+  { id: "pearls", label: "💎 Perles" },
   { id: "group", label: "⛪ Groupe d'Église" },
-  { id: "memo", label: "🌱 Mémorisation" },
-  { id: "games", label: "🎮 Jeux V2" }
+  { id: "memo", label: "🌱 Mémorisation" }
 ];
 
 export default function CommunityGroupsV2({
   pelerinName = "Pèlerin",
   uid = null,
   xp = 0,
+  pearls = 0,
+  completedStagesCount = 0,
   memorizedCount = 0,
-  gamesPlayed = 0,
   churchGroup,
   leaderboard = [],
   onGroupUpdated,
@@ -29,6 +30,7 @@ export default function CommunityGroupsV2({
   const [joinCodeInput, setJoinCodeInput] = useState("");
   const [lbMode, setLbMode] = useState("general");
   const [busy, setBusy] = useState(false);
+  const lastContributeAtRef = useRef({});
 
   const handleCreate = async () => {
     setBusy(true);
@@ -66,26 +68,41 @@ export default function CommunityGroupsV2({
   };
 
   const handleContribute = async (challengeId) => {
+    if (!churchGroup || !churchGroup.code) {
+      onToast?.("⛪ Crée ou rejoins d'abord un groupe d'Église pour contribuer aux défis collectifs.");
+      return;
+    }
+    const now = Date.now();
+    const last = lastContributeAtRef.current[challengeId] || 0;
+    if (now - last < 15000) {
+      onToast?.("⏳ Merci ! Attends quelques secondes avant d'enregistrer une nouvelle contribution.");
+      return;
+    }
+    lastContributeAtRef.current[challengeId] = now;
     const updated = await contributeCollectiveChallenge(challengeId, 1);
-    onGroupUpdated?.(updated);
-    onToast?.("🙌 Contribution enregistrée pour le défi de ton groupe !");
+    if (updated) {
+      onGroupUpdated?.(updated);
+      onToast?.("🙌 Contribution enregistrée pour le défi de ton groupe !");
+    }
   };
 
   const baseEntries = [
-    ...leaderboard.map((u) => ({
-      name: u.nom || "Pèlerin",
-      xp: Number(u.xp) || 0,
-      weeklyXp: Math.round((Number(u.xp) || 0) * 0.25),
-      memorized: Number(u.stagesValidees) || 0,
-      games: Math.round((Number(u.xp) || 0) / 30),
-      isMe: false
-    })),
+    ...leaderboard
+      .filter((u) => !uid || (u.uid || u.id) !== uid)
+      .map((u) => ({
+        name: u.nom || u.pseudo || "Pèlerin",
+        xp: Number(u.xp ?? u.points) || 0,
+        pearls: Number(u.pearls ?? u.perles) || 0,
+        stages: Number(u.stagesValidees) || 0,
+        memorized: Number(u.memorizedCount ?? u.stagesValidees) || 0,
+        isMe: false
+      })),
     {
       name: `${pelerinName} (Toi)`,
-      xp,
-      weeklyXp: Math.min(xp, Math.max(20, Math.round(xp * 0.35))),
-      memorized: memorizedCount,
-      games: gamesPlayed,
+      xp: Number(xp) || 0,
+      pearls: Number(pearls) || 0,
+      stages: Number(completedStagesCount) || 0,
+      memorized: Number(memorizedCount) || 0,
       isMe: true
     }
   ];
@@ -96,29 +113,32 @@ export default function CommunityGroupsV2({
           .map((m) => ({
             name: `${m.name} (${m.role || "membre"})`,
             xp: Number(m.xp) || 0,
-            metricLabel: `${Number(m.xp) || 0} XP`
+            metricLabel: `${Number(m.xp) || 0} XP`,
+            isMe: uid ? m.uid === uid : m.name === pelerinName
           }))
           .sort((a, b) => b.xp - a.xp)
       : [...baseEntries]
           .map((e) => {
             const val =
-              lbMode === "weekly"
-                ? e.weeklyXp
-                : lbMode === "memo"
-                  ? e.memorized
-                  : lbMode === "games"
-                    ? e.games
+              lbMode === "stages"
+                ? e.stages
+                : lbMode === "pearls"
+                  ? e.pearls
+                  : lbMode === "memo"
+                    ? e.memorized
                     : e.xp;
             const unit =
-              lbMode === "memo"
-                ? "verset(s)"
-                : lbMode === "games"
-                  ? "partie(s)"
-                  : "XP";
+              lbMode === "stages"
+                ? "étape(s)"
+                : lbMode === "pearls"
+                  ? "perle(s)"
+                  : lbMode === "memo"
+                    ? "verset(s)"
+                    : "XP";
             return { ...e, sortVal: val, metricLabel: `${val} ${unit}` };
           })
           .sort((a, b) => b.sortVal - a.sortVal)
-          .slice(0, 8);
+          .slice(0, 10);
 
   return (
     <div style={{ display: "grid", gap: 16, marginBottom: 18 }}>
@@ -174,7 +194,9 @@ export default function CommunityGroupsV2({
                 <div style={{ height: 6, borderRadius: 99, background: "rgba(148,163,184,0.2)", overflow: "hidden", marginBottom: 8 }}>
                   <div style={{ width: `${pct}%`, height: "100%", background: "#10b981" }} />
                 </div>
-                <button className="btn secondary small" onClick={() => handleContribute(ch.id)}>+1 Contribution</button>
+                <button className="btn secondary small" disabled={!churchGroup} onClick={() => handleContribute(ch.id)}>
+                  {churchGroup ? "+1 Contribution" : "Rejoins un groupe"}
+                </button>
               </div>
             );
           })}
@@ -193,9 +215,19 @@ export default function CommunityGroupsV2({
         </div>
         <div style={{ display: "grid", gap: 6 }}>
           {displayedLeaderboard.map((row, idx) => (
-            <div key={`${row.name}-${idx}`} style={{ display: "flex", justifyContent: "space-between", padding: "8px 12px", borderRadius: 10, background: row.isMe ? "rgba(16,185,129,0.14)" : "rgba(148,163,184,0.08)" }}>
+            <div
+              key={`${row.name}-${idx}`}
+              style={{
+                display: "flex",
+                justifyContent: "space-between",
+                alignItems: "center",
+                padding: "8px 10px",
+                borderRadius: 10,
+                background: row.isMe ? "rgba(16,185,129,0.14)" : "rgba(148,163,184,0.08)"
+              }}
+            >
               <span><strong>#{idx + 1}</strong> {row.name}</span>
-              <span className="badge">{row.metricLabel}</span>
+              <span className="pill">{row.metricLabel}</span>
             </div>
           ))}
         </div>
@@ -203,4 +235,3 @@ export default function CommunityGroupsV2({
     </div>
   );
 }
-

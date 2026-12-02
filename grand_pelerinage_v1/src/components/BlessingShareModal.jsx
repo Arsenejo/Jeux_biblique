@@ -3,14 +3,11 @@ import {
   X,
   Download,
   Share2,
-  Sparkles,
-  BookOpen,
-  Heart,
-  Check,
   MessageCircle,
   Palette
 } from "lucide-react";
 import { loadBlessingsConfig, DEFAULT_BLESSING_CARDS, DEFAULT_BLESSING_THEMES } from "../services/adminAnalytics.js";
+import { useAccessibleModal } from "../hooks/useAccessibleModal.js";
 
 const CURATED_BLESSINGS = DEFAULT_BLESSING_CARDS;
 const THEMES = DEFAULT_BLESSING_THEMES;
@@ -22,13 +19,23 @@ export default function BlessingShareModal({
   leagueName = "Airain",
   notify = () => {}
 }) {
-  const [blessingsCfg, setBlessingsCfg] = useState(() => loadBlessingsConfig());
+  const initialCfgRef = useRef(null);
+  if (!initialCfgRef.current) {
+    initialCfgRef.current = loadBlessingsConfig();
+  }
+  const [blessingsCfg, setBlessingsCfg] = useState(initialCfgRef.current);
   const [selectedIdx, setSelectedIdx] = useState(0);
-  const [themeId, setThemeId] = useState(() => loadBlessingsConfig().themes?.[0]?.id || "or-celeste");
-  const [personalDedication, setPersonalDedication] = useState(() => loadBlessingsConfig().defaultDedication);
+  const [themeId, setThemeId] = useState(initialCfgRef.current.themes?.[0]?.id || "or-celeste");
+  const [personalDedication, setPersonalDedication] = useState(initialCfgRef.current.defaultDedication);
+  const [debouncedDedication, setDebouncedDedication] = useState(initialCfgRef.current.defaultDedication);
   const [rendering, setRendering] = useState(false);
-  const [copied, setCopied] = useState(false);
   const canvasRef = useRef(null);
+  const modalRef = useAccessibleModal(Boolean(isOpen), onClose);
+
+  useEffect(() => {
+    const t = window.setTimeout(() => setDebouncedDedication(personalDedication), 120);
+    return () => window.clearTimeout(t);
+  }, [personalDedication]);
 
   useEffect(() => {
     if (isOpen) {
@@ -36,6 +43,7 @@ export default function BlessingShareModal({
       setBlessingsCfg(fresh);
       setSelectedIdx(0);
       setPersonalDedication(fresh.defaultDedication);
+      setDebouncedDedication(fresh.defaultDedication);
       if (!fresh.themes.some((t) => t.id === themeId)) {
         setThemeId(fresh.themes[0]?.id || "or-celeste");
       }
@@ -178,11 +186,11 @@ export default function BlessingShareModal({
     ctx.letterSpacing = "3px";
     ctx.fillText(`— ${selectedBlessing.ref} (Louis Segond 1910) —`, width / 2, refY);
 
-    // 9. Dédicace personnelle
-    if (personalDedication) {
+    // 9. Dédicace personnelle (debouncée 120ms pour éviter les redessins 1080x1350 à chaque frappe)
+    if (debouncedDedication) {
       ctx.fillStyle = "rgba(255, 255, 255, 0.9)";
       ctx.font = "italic 400 24px system-ui";
-      ctx.fillText(`« ${personalDedication} »`, width / 2, refY + 70);
+      ctx.fillText(`« ${debouncedDedication} »`, width / 2, refY + 70);
     }
 
     // 10. Pied de carte & Signature du pèlerin
@@ -202,7 +210,7 @@ export default function BlessingShareModal({
     ctx.fillStyle = "rgba(255, 255, 255, 0.65)";
     ctx.font = "400 18px system-ui";
     ctx.fillText(`Médite et partage la Parole sur : ${blessingsCfg.shareUrl || "https://jeux-eeag.vercel.app"} 🌿`, width / 2, footerY + 85);
-  }, [isOpen, selectedBlessing, activeTheme, personalDedication, profileName, leagueName, blessingsCfg]);
+  }, [isOpen, selectedBlessing, activeTheme, debouncedDedication, profileName, leagueName, blessingsCfg]);
 
   if (!isOpen) return null;
 
@@ -232,7 +240,7 @@ export default function BlessingShareModal({
     const shareTargetUrl = blessingsCfg.shareUrl || "https://jeux-eeag.vercel.app";
     const text = `🕊️ *Bénédiction de la Parole de Dieu*\n\n« ${selectedBlessing.texte} »\n— *${selectedBlessing.ref}* (Louis Segond 1910)\n\n_${personalDedication}_\n\nOffert par *${profileName}* avec amour.\nDécouvre le Grand Pèlerinage de la Bible : ${shareTargetUrl}`;
     const url = `https://api.whatsapp.com/send?text=${encodeURIComponent(text)}`;
-    window.open(url, "_blank");
+    window.open(url, "_blank", "noopener,noreferrer");
   };
 
   // Partage natif mobile avec fichier image si supporté
@@ -243,28 +251,29 @@ export default function BlessingShareModal({
 
     if (navigator.share) {
       try {
-        canvas.toBlob(async (blob) => {
-          if (!blob) {
-            handleWhatsAppShare();
-            return;
-          }
-          const file = new File([blob], "benediction-biblique.png", { type: "image/png" });
-          if (navigator.canShare && navigator.canShare({ files: [file] })) {
-            await navigator.share({
-              title: `Bénédiction : ${selectedBlessing.ref}`,
-              text: `« ${selectedBlessing.texte} » — ${selectedBlessing.ref} 🕊️`,
-              files: [file]
-            });
-            notify("Carte partagée avec succès !");
-          } else {
-            await navigator.share({
-              title: `Bénédiction : ${selectedBlessing.ref}`,
-              text: `« ${selectedBlessing.texte} » — ${selectedBlessing.ref} 🕊️ ${shareTargetUrl}`
-            });
-          }
-        }, "image/png");
-      } catch {
-        handleWhatsAppShare();
+        const blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/png"));
+        if (!blob) {
+          handleWhatsAppShare();
+          return;
+        }
+        const file = new File([blob], "benediction-biblique.png", { type: "image/png" });
+        if (navigator.canShare && navigator.canShare({ files: [file] })) {
+          await navigator.share({
+            title: `Bénédiction : ${selectedBlessing.ref}`,
+            text: `« ${selectedBlessing.texte} » — ${selectedBlessing.ref} 🕊️`,
+            files: [file]
+          });
+          notify("Carte partagée avec succès !");
+        } else {
+          await navigator.share({
+            title: `Bénédiction : ${selectedBlessing.ref}`,
+            text: `« ${selectedBlessing.texte} » — ${selectedBlessing.ref} 🕊️ ${shareTargetUrl}`
+          });
+        }
+      } catch (err) {
+        if (err?.name !== "AbortError") {
+          handleWhatsAppShare();
+        }
       }
     } else {
       handleWhatsAppShare();
@@ -272,9 +281,13 @@ export default function BlessingShareModal({
   };
 
   return (
-    <div className="modal-backdrop" onClick={onClose} style={{ zIndex: 1100 }}>
+    <div className="modal-backdrop" onClick={onClose}>
       <div
+        ref={modalRef}
         className="modal-card blessing-modal"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="blessing-modal-title"
         onClick={(e) => e.stopPropagation()}
         style={{ maxWidth: "620px", maxHeight: "92vh", overflowY: "auto" }}
       >
@@ -282,7 +295,7 @@ export default function BlessingShareModal({
           <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
             <span style={{ fontSize: "24px" }}>🕊️</span>
             <div>
-              <h3 style={{ margin: 0 }}>Carte de Bénédiction WhatsApp</h3>
+              <h3 id="blessing-modal-title" style={{ margin: 0 }}>Carte de Bénédiction WhatsApp</h3>
               <p style={{ margin: 0, fontSize: "13px", opacity: 0.8 }}>
                 Partage une parole de vie en image HD avec tes frères et sœurs
               </p>
@@ -403,7 +416,7 @@ export default function BlessingShareModal({
               className="primary-button"
               onClick={handleWhatsAppShare}
               style={{
-                background: "#25D366",
+                background: "#117a3b",
                 color: "#ffffff",
                 display: "flex",
                 alignItems: "center",

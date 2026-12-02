@@ -198,14 +198,35 @@ export function reconcilePelerinData(localData = {}, cloudData = {}) {
     ...(cloudSaved.dailyChallengeHistory || {}),
     ...(localSaved.dailyChallengeHistory || {})
   };
-  const mergedGameStats = {
-    ...(cloudSaved.gameStats || {}),
-    ...(localSaved.gameStats || {})
-  };
-  const mergedMissions = {
-    ...(cloudSaved.missionsState || {}),
-    ...(localSaved.missionsState || {})
-  };
+  const allGameKeys = new Set([
+    ...Object.keys(cloudSaved.gameStats || {}),
+    ...Object.keys(localSaved.gameStats || {})
+  ]);
+  const mergedGameStats = {};
+  allGameKeys.forEach((k) => {
+    mergedGameStats[k] = Math.max(
+      Number(cloudSaved.gameStats?.[k]) || 0,
+      Number(localSaved.gameStats?.[k]) || 0
+    );
+  });
+  const allMissionKeys = new Set([
+    ...Object.keys(cloudSaved.missionsState || {}),
+    ...Object.keys(localSaved.missionsState || {})
+  ]);
+  const mergedMissions = {};
+  allMissionKeys.forEach((k) => {
+    mergedMissions[k] = Boolean(cloudSaved.missionsState?.[k] || localSaved.missionsState?.[k]);
+  });
+  const mergedPlayedCharacters = Array.from(
+    new Set([
+      ...(Array.isArray(cloudSaved.playedCharacters) ? cloudSaved.playedCharacters : []),
+      ...(Array.isArray(localSaved.playedCharacters) ? localSaved.playedCharacters : [])
+    ])
+  );
+  const mergedAccessibility =
+    localSaved.accessibility || cloudSaved.accessibility
+      ? { ...(cloudSaved.accessibility || {}), ...(localSaved.accessibility || {}) }
+      : undefined;
   const mergedPedagogicalProfile = localSaved.pedagogicalProfile || cloudSaved.pedagogicalProfile;
 
   const resultSaved = {
@@ -220,6 +241,8 @@ export function reconcilePelerinData(localData = {}, cloudData = {}) {
     ...(mergedMastered.length > 0 ? { masteredBooks: mergedMastered } : {}),
     ...(mergedStars > 0 ? { stars: mergedStars } : {}),
     ...(mergedChests.length > 0 ? { unlockedChests: mergedChests } : {}),
+    ...(mergedPlayedCharacters.length > 0 ? { playedCharacters: mergedPlayedCharacters } : {}),
+    ...(mergedAccessibility ? { accessibility: mergedAccessibility } : {}),
     ...(Object.keys(mergedMemorization).length > 0 ? { memorizationCards: mergedMemorization } : {}),
     ...(Object.keys(mergedDailyChallenge).length > 0 ? { dailyChallengeHistory: mergedDailyChallenge } : {}),
     ...(Object.keys(mergedGameStats).length > 0 ? { gameStats: mergedGameStats } : {}),
@@ -244,9 +267,14 @@ export function reconcileCarnetNotes(localNotes = [], cloudNotes = []) {
   const map = new Map();
   [...lNotes, ...cNotes].forEach((note) => {
     if (note && note.id) {
-      // Conserver la note avec le texte le plus complet si doublon d'id
       const existing = map.get(note.id);
-      if (!existing || (note.texte && note.texte.length > (existing.texte || "").length)) {
+      const noteTs = Number(note.updatedAt || note.timestamp || 0);
+      const existingTs = Number(existing?.updatedAt || existing?.timestamp || 0);
+      if (
+        !existing ||
+        noteTs > existingTs ||
+        (noteTs === existingTs && (note.texte || "").length > (existing.texte || "").length)
+      ) {
         map.set(note.id, note);
       }
     }

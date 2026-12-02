@@ -59,12 +59,14 @@ export default function GamesHubView({
   onAnchorVerse,
   onOpenArena,
   onOpen66Books,
-  onToast
+  onToast,
+  gamesAdminConfig = null,
+  systemFlags = null
 }) {
   const [activeGame, setActiveGame] = useState("hub");
   const todayKey = getTodayDateKey();
   const dailyDoneToday = Boolean(dailyChallengeHistory?.[todayKey]);
-  const gamesAdminCfg = useMemo(() => loadGamesAdminConfig(), []);
+  const gamesAdminCfg = useMemo(() => gamesAdminConfig || loadGamesAdminConfig(), [gamesAdminConfig]);
   const awardWithMultiplier = (payload) => {
     const mult = Number(gamesAdminCfg?.xpMultiplier) || 1;
     onReward?.({ ...payload, xp: Math.round((Number(payload?.xp) || 0) * mult) });
@@ -159,6 +161,7 @@ export default function GamesHubView({
   };
 
   const handleValidateMystery = () => {
+    if (mvResult?.valid) return;
     let answerPayload = mvSelectedOption;
     if (mvMode === "missing_words") {
       answerPayload = mvChallenge.blanks.map((_, i) => mvBlankInputs[i] || "");
@@ -270,7 +273,12 @@ export default function GamesHubView({
 
   if (activeGame === "hub") {
     const visibleGames = GAMES_CATALOG
-      .filter((g) => gamesAdminCfg?.enabledGames?.[g.id] !== false)
+      .filter((g) => {
+        if (gamesAdminCfg?.enabledGames?.[g.id] === false) return false;
+        if (g.id === "duel" && systemFlags?.duelsEnabled === false) return false;
+        if (g.id === "daily" && systemFlags?.dailyChallengeEnabled === false) return false;
+        return true;
+      })
       .sort((a, b) => (a.id === gamesAdminCfg?.featuredGameId ? -1 : b.id === gamesAdminCfg?.featuredGameId ? 1 : 0));
 
     return (
@@ -489,7 +497,9 @@ export default function GamesHubView({
           )}
 
           <div style={{ display: "flex", gap: 10, flexWrap: "wrap", marginTop: 16 }}>
-            <button className="btn primary" onClick={handleValidateMystery}>Valider ma réponse</button>
+            <button className="btn primary" disabled={Boolean(mvResult?.valid)} onClick={handleValidateMystery}>
+              {mvResult?.valid ? "✅ Réponse validée" : "Valider ma réponse"}
+            </button>
             <button className="btn secondary" onClick={() => resetMysteryRound((mvIndex + 1) % mvPool.length, mvMode)}>
               Verset suivant →
             </button>
@@ -747,7 +757,16 @@ export default function GamesHubView({
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8, marginBottom: 12 }}>
             <strong>Extrait #{listenIdx + 1} / {listenPool.length} — {listenItem.categorie}</strong>
             <div style={{ display: "flex", gap: 8 }}>
-              <button className="btn primary small" onClick={() => speakFrench(listenItem.audioText)}>
+              <button
+                className="btn primary small"
+                onClick={() => {
+                  const ok = speakFrench(listenItem.audioText);
+                  if (!ok) {
+                    setListenTranscriptVisible(true);
+                    onToast?.("🔊 Audio indisponible ou coupé sur cet appareil — texte affiché automatiquement.");
+                  }
+                }}
+              >
                 🔊 Écouter l'extrait
               </button>
               <button className="btn secondary small" onClick={() => setListenTranscriptVisible((v) => !v)}>

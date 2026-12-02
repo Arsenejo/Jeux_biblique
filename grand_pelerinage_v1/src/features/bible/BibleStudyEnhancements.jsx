@@ -1,5 +1,5 @@
 import React from "react";
-import { BOOK_INTRODUCTIONS, THEMATIC_PATHS_DATA } from "../../data/bibleGamesData.js";
+import { BOOK_INTRODUCTIONS, THEMATIC_PATHS_DATA, EXTENDED_BIBLE_CHAPTERS } from "../../data/bibleGamesData.js";
 
 export default function BibleStudyEnhancements({
   activeChapterKey = "gen-1",
@@ -9,7 +9,7 @@ export default function BibleStudyEnhancements({
 }) {
   const bookPrefix = String(activeChapterKey || "gen-1").split("-")[0];
   const bookIntro = BOOK_INTRODUCTIONS[bookPrefix] || null;
-  const extendedKeys = Object.keys(allChapters).filter((k) => !["gen-1","gen-22","exo-14","psa-23","dan-6","jon-2","est-4","mat-5","mat-6","mat-14","jea-1","jea-3","jea-4","jea-11","jea-14","jea-15","act-2","apo-21"].includes(k));
+  const extendedKeys = Object.keys(EXTENDED_BIBLE_CHAPTERS).filter((k) => Boolean(allChapters[k]));
 
   return (
     <div style={{ display: "grid", gap: 14, marginTop: 16 }}>
@@ -25,7 +25,7 @@ export default function BibleStudyEnhancements({
 
       {extendedKeys.length > 0 && (
         <div className="card" style={{ padding: 14 }}>
-          <h4 style={{ marginTop: 0 }}>✨ 10 Nouveaux Chapitres & Passages Louis Segond 1910</h4>
+          <h4 style={{ marginTop: 0 }}>✨ {extendedKeys.length} Passages & Chapitres d'Étude Louis Segond 1910</h4>
           <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
             {extendedKeys.map((k) => (
               <button

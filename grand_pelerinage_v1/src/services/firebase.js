@@ -20,6 +20,7 @@ import {
   getDoc,
   setDoc,
   deleteDoc,
+  runTransaction,
   collection,
   getDocs,
   query,
@@ -184,7 +185,7 @@ export async function checkIsPseudoAvailable(pseudo, currentUid = null) {
   if (!db) return { available: true, clean };
 
   try {
-    // 1. Contrôle dans le registre officiel des pseudos enregistrés
+    // 1. Contrôle direct (1 seule lecture) dans le registre officiel des pseudos enregistrés
     const pseudoDocRef = doc(db, "pseudos_enregistres", clean);
     const snap = await getDoc(pseudoDocRef);
     if (snap.exists()) {
@@ -194,21 +195,6 @@ export async function checkIsPseudoAvailable(pseudo, currentUid = null) {
           available: false,
           reason: `Le nom « ${pseudo.trim()} » est déjà utilisé par un autre pèlerin. Veuillez en choisir un autre.`
         };
-      }
-    }
-
-    // 2. Contrôle supplémentaire dans le classement public pour éviter tout doublon historique
-    const classQuery = query(collection(db, "classement_pelerins"), limit(100));
-    const classSnap = await getDocs(classQuery);
-    for (const d of classSnap.docs) {
-      if (d.id !== currentUid) {
-        const existingClean = normalizePseudo(d.data()?.pseudo);
-        if (existingClean === clean) {
-          return {
-            available: false,
-            reason: `Le nom « ${pseudo.trim()} » est déjà utilisé par un autre pèlerin dans le classement.`
-          };
-        }
       }
     }
 
@@ -485,20 +471,24 @@ export async function sendPelerinPasswordReset(email) {
  * Sauvegarde le profil du pèlerin sur le Cloud avec secours LocalStorage
  */
 export async function syncPelerinProfile(uid, profileData) {
+  const { email, telephone, phone, reservePseudo, oldProfileName, ...safeProfile } = profileData || {};
   try {
-    localStorage.setItem("pelerinage_profile_" + (uid || "local"), JSON.stringify(profileData));
+    const key = "pelerinage_profile_" + (uid || "local");
+    const prevRaw = localStorage.getItem(key);
+    const prevParsed = prevRaw ? JSON.parse(prevRaw) : {};
+    // Fusion douce pour éviter qu'un objet partiel ({ welcomeSent: true }) n'écrase tout le profil local
+    localStorage.setItem(key, JSON.stringify({ ...(prevParsed && typeof prevParsed === "object" ? prevParsed : {}), ...safeProfile }));
   } catch {}
 
   const { db } = getFirebaseServices();
   if (!db || !uid) return;
 
-  const completedCount = Array.isArray(profileData.saved?.completedStages)
-    ? profileData.saved.completedStages.length
+  const completedCount = Array.isArray(safeProfile.saved?.completedStages)
+    ? safeProfile.saved.completedStages.length
     : 0;
-  const capped = typeof profileData.xp === "number"
-    ? clampScore(completedCount, profileData.xp, profileData.pearls)
+  const capped = typeof safeProfile.xp === "number"
+    ? clampScore(completedCount, safeProfile.xp, safeProfile.pearls)
     : null;
-  const { email, telephone, phone, ...safeProfile } = profileData;
 
   try {
     const ref = doc(db, "pelerins", uid);
@@ -508,10 +498,15 @@ export async function syncPelerinProfile(uid, profileData) {
       derniereMiseAJour: serverTimestamp()
     }, { merge: true });
 
-    // Réservation du pseudonyme unique dans la base de données partagée
-    if (profileData.profileName && profileData.profileName !== "Ami pèlerin" && profileData.profileName !== "Pèlerin") {
+    // Réservation du pseudonyme uniquement sur changement explicite de nom (évite le spam de lectures Firestore)
+    if (
+      reservePseudo === true &&
+      safeProfile.profileName &&
+      safeProfile.profileName !== "Ami pèlerin" &&
+      safeProfile.profileName !== "Pèlerin"
+    ) {
       try {
-        await reservePelerinPseudo(uid, profileData.profileName, profileData.oldProfileName);
+        await reservePelerinPseudo(uid, safeProfile.profileName, oldProfileName);
       } catch (err) {
         console.warn("Réservation du pseudo :", err.message);
       }
@@ -522,12 +517,12 @@ export async function syncPelerinProfile(uid, profileData) {
       const publicRef = doc(db, "classement_pelerins", uid);
       if (!capped) return;
       await setDoc(publicRef, {
-        pseudo: String(profileData.profileName || "Pèlerin").slice(0, 30),
+        pseudo: String(safeProfile.profileName || "Pèlerin").slice(0, 30),
         xp: capped.xp,
         pearls: capped.pearls,
         stagesValidees: completedCount,
-        avatar: profileData.avatar || "🌿",
-        niveau: profileData.niveau || (capped.xp >= 300 ? "Pèlerin zélé" : "Pèlerin de la Parole"),
+        avatar: safeProfile.avatar || "🌿",
+        niveau: safeProfile.niveau || (capped.xp >= 300 ? "Pèlerin zélé" : "Pèlerin de la Parole"),
         derniereMiseAJour: serverTimestamp()
       }, { merge: true });
     } catch {}
@@ -651,26 +646,35 @@ export async function loadCarnetNotes(uid) {
 export async function fetchClassementFraternel() {
   const { db } = getFirebaseServices();
   const fauxClassementParDefaut = [
-    { id: "1", nom: "Marie de Béthanie", points: 840, perles: 42, niveau: "Pèlerin zélé", avatar: "🌸" },
-    { id: "2", nom: "David le Berger", points: 790, perles: 39, niveau: "Chantre de la grâce", avatar: "🐑" },
-    { id: "3", nom: "Priscille & Aquilas", points: 720, perles: 35, niveau: "Bâtisseurs d'amour", avatar: "🕊️" },
-    { id: "4", nom: "Barnabé le Consolateur", points: 650, perles: 31, niveau: "Semeur d'espoir", avatar: "🌿" },
-    { id: "5", nom: "Lydie de Philippes", points: 580, perles: 28, niveau: "Cœur accueillant", avatar: "💜" }
+    { id: "1", uid: null, nom: "Marie de Béthanie", pseudo: "Marie de Béthanie", points: 840, xp: 840, perles: 42, pearls: 42, stagesValidees: 18, niveau: "Pèlerin zélé", avatar: "🌸", isDefault: true },
+    { id: "2", uid: null, nom: "David le Berger", pseudo: "David le Berger", points: 790, xp: 790, perles: 39, pearls: 39, stagesValidees: 16, niveau: "Chantre de la grâce", avatar: "🐑", isDefault: true },
+    { id: "3", uid: null, nom: "Priscille & Aquilas", pseudo: "Priscille & Aquilas", points: 720, xp: 720, perles: 35, pearls: 35, stagesValidees: 14, niveau: "Bâtisseurs d'amour", avatar: "🕊️", isDefault: true },
+    { id: "4", uid: null, nom: "Barnabé le Consolateur", pseudo: "Barnabé le Consolateur", points: 650, xp: 650, perles: 31, pearls: 31, stagesValidees: 12, niveau: "Semeur d'espoir", avatar: "🌿", isDefault: true },
+    { id: "5", uid: null, nom: "Lydie de Philippes", pseudo: "Lydie de Philippes", points: 580, xp: 580, perles: 28, pearls: 28, stagesValidees: 10, niveau: "Cœur accueillant", avatar: "💜", isDefault: true }
   ];
 
   if (!db) return fauxClassementParDefaut;
 
   try {
-    const q = query(collection(db, "classement_pelerins"), orderBy("xp", "desc"), limit(10));
+    const q = query(collection(db, "classement_pelerins"), orderBy("xp", "desc"), limit(20));
     const snap = await getDocs(q);
     if (!snap.empty) {
       return snap.docs.map((docSnap, index) => {
         const d = docSnap.data();
+        const xpVal = Number(d.xp) || 0;
+        const pearlsVal = Number(d.pearls) || 0;
+        const stagesVal = Number(d.stagesValidees) || 0;
+        const displayName = d.pseudo || d.profileName || `Pèlerin #${index + 1}`;
         return {
           id: docSnap.id,
-          nom: d.pseudo || d.profileName || `Pèlerin #${index + 1}`,
-          points: d.xp || 0,
-          perles: d.pearls || 0,
+          uid: docSnap.id,
+          nom: displayName,
+          pseudo: displayName,
+          points: xpVal,
+          xp: xpVal,
+          perles: pearlsVal,
+          pearls: pearlsVal,
+          stagesValidees: stagesVal,
           niveau: d.niveau || "Pèlerin de la Parole",
           avatar: d.avatar || "🌿"
         };
@@ -732,6 +736,8 @@ export async function addCommunityPrayer(prayer) {
     soutiens: 1,
     signaux: 0,
     masque: false,
+    supporterUids: currentUser?.uid ? [currentUser.uid] : [],
+    reporterUids: [],
     dateCreation: new Date().toISOString()
   };
   if (!currentUser?.uid) {
@@ -762,7 +768,7 @@ export async function addCommunityPrayer(prayer) {
 }
 
 /**
- * Soutient une prière en un clic (« Je prie avec toi 🕊️ »)
+ * Soutient une prière en un clic (« Je prie avec toi 🕊️ ») — Transaction atomique (1 soutien max / compte)
  */
 export async function supportCommunityPrayer(prayerId) {
   let localPrayers = [];
@@ -772,15 +778,22 @@ export async function supportCommunityPrayer(prayerId) {
     localStorage.setItem("pelerinage_prieres_communaute", JSON.stringify(localPrayers));
   } catch {}
 
-  const { db } = getFirebaseServices();
-  if (db) {
+  const { db, auth } = getFirebaseServices();
+  const uid = auth?.currentUser?.uid;
+  if (db && uid && prayerId) {
     try {
       const ref = doc(db, "prieres", prayerId);
-      const snap = await getDoc(ref);
-      if (snap.exists()) {
-        const cur = snap.data().soutiens || 0;
-        await setDoc(ref, { soutiens: cur + 1 }, { merge: true });
-      }
+      await runTransaction(db, async (tx) => {
+        const snap = await tx.get(ref);
+        if (!snap.exists()) return;
+        const data = snap.data();
+        const supporters = Array.isArray(data.supporterUids) ? data.supporterUids : [];
+        if (supporters.includes(uid)) return;
+        tx.update(ref, {
+          soutiens: (Number(data.soutiens) || 0) + 1,
+          supporterUids: [...supporters, uid]
+        });
+      });
     } catch {}
   }
 
@@ -788,7 +801,7 @@ export async function supportCommunityPrayer(prayerId) {
 }
 
 /**
- * Signale un abus ou contenu inapproprié sur le mur de prières
+ * Signale un abus ou contenu inapproprié sur le mur de prières (1 signalement max / compte via transaction)
  * Masque immédiatement le message pour l'utilisateur et alerte le serveur.
  */
 export async function flagCommunityPrayer(prayerId) {
@@ -803,20 +816,24 @@ export async function flagCommunityPrayer(prayerId) {
     }
   } catch {}
 
-  const { db } = getFirebaseServices();
-  if (db && prayerId) {
+  const { db, auth } = getFirebaseServices();
+  const uid = auth?.currentUser?.uid;
+  if (db && uid && prayerId) {
     try {
       const ref = doc(db, "prieres", prayerId);
-      const snap = await getDoc(ref);
-      if (snap.exists()) {
-        const cur = snap.data().signaux || 0;
-        const newCount = cur + 1;
-        // Si plus de 3 signalements, masquage automatique pour tous
-        await setDoc(ref, {
+      await runTransaction(db, async (tx) => {
+        const snap = await tx.get(ref);
+        if (!snap.exists()) return;
+        const data = snap.data();
+        const reporters = Array.isArray(data.reporterUids) ? data.reporterUids : [];
+        if (reporters.includes(uid)) return;
+        const newCount = (Number(data.signaux) || 0) + 1;
+        tx.update(ref, {
           signaux: newCount,
-          masque: newCount >= 3
-        }, { merge: true });
-      }
+          masque: newCount >= 3,
+          reporterUids: [...reporters, uid]
+        });
+      });
     } catch {}
   }
 

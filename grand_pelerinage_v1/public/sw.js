@@ -1,4 +1,4 @@
-const CACHE_NAME = "grand-pelerinage-v4";
+const CACHE_NAME = "__BUILD_CACHE_NAME__";
 const PRECACHE_ASSETS = [
   "/",
   "/index.html",
@@ -6,70 +6,93 @@ const PRECACHE_ASSETS = [
   "/favicon.svg",
   "/favicon.ico",
   "/icon-192.png",
-  "/icon-512.png"
+  "/icon-512.png",
+  /*__PRECACHE_BUILD_ASSETS__*/
+].filter(Boolean);
+
+const BYPASS_HOSTS = [
+  "firestore.googleapis.com",
+  "identitytoolkit.googleapis.com",
+  "securetoken.googleapis.com",
+  "firebaseinstallations.googleapis.com",
+  "fcm.googleapis.com",
+  "fcmregistrations.googleapis.com",
+  "accounts.google.com",
+  "apis.google.com",
+  "api.brevo.com",
+  "chrome-extension"
 ];
 
-// 1. Installation : Pré-mise en cache des ressources critiques
+// 1. Installation : Pré-mise en cache des ressources critiques + bundles Vite injectés
 self.addEventListener("install", (event) => {
   event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) => {
-      return cache.addAll(PRECACHE_ASSETS);
-    }).then(() => self.skipWaiting())
+    caches.open(CACHE_NAME).then((cache) => cache.addAll(PRECACHE_ASSETS)).catch(() => {})
   );
+});
+
+// Permet à la bannière applicative de déclencher la bascule proprement
+self.addEventListener("message", (event) => {
+  if (event.data && event.data.type === "SKIP_WAITING") {
+    self.skipWaiting();
+  }
 });
 
 // 2. Activation : Nettoyage des anciennes versions de cache
 self.addEventListener("activate", (event) => {
   event.waitUntil(
-    caches.keys().then((keys) => {
-      return Promise.all(
+    caches.keys().then((keys) =>
+      Promise.all(
         keys.map((key) => {
           if (key !== CACHE_NAME) {
             return caches.delete(key);
           }
+          return undefined;
         })
-      );
-    }).then(() => self.clients.claim())
+      )
+    ).then(() => self.clients.claim())
   );
 });
 
 // 3. Stratégie de récupération (Fetch) :
-// - Cache-First pour les assets immuables (images, fonts, bundles hashés)
-// - Network-First avec fallback Cache pour les navigations HTML
+// - Réseau strict (jamais caché) pour /api/*, /admin, /sw.js et les APIs Firebase/Auth
+// - Network-First avec fallback /index.html pour les navigations
+// - Cache-First avec fallback propre 503 pour les assets hashés immuables
 self.addEventListener("fetch", (event) => {
   if (event.request.method !== "GET") return;
 
   const url = new URL(event.request.url);
 
-  // Ignorer les requêtes d'API externes temps réel (Firebase Firestore, Auth, Brevo)
   if (
-    url.hostname.includes("firestore.googleapis.com") ||
-    url.hostname.includes("identitytoolkit.googleapis.com") ||
-    url.hostname.includes("api.brevo.com") ||
-    url.hostname.includes("chrome-extension")
+    BYPASS_HOSTS.some((h) => url.hostname.includes(h)) ||
+    url.pathname.startsWith("/api/") ||
+    url.pathname.startsWith("/admin") ||
+    url.pathname === "/sw.js" ||
+    url.pathname === "/manifest.webmanifest"
   ) {
     return;
   }
 
-  // Navigation HTML principale : Network-First avec repli sur le cache
+  // Navigation HTML principale : Network-First avec repli sur /index.html (sans dupliquer les query strings)
   if (event.request.mode === "navigate") {
     event.respondWith(
       fetch(event.request)
         .then((response) => {
           if (response && response.status === 200) {
             const clone = response.clone();
-            caches.open(CACHE_NAME).then((cache) => cache.put(event.request, clone));
+            caches.open(CACHE_NAME).then((cache) => cache.put("/index.html", clone));
           }
           return response;
         })
-        .catch(() => {
-          return caches.match("/index.html").then((cached) => cached || caches.match("/"));
-        })
+        .catch(() =>
+          caches.match("/index.html").then(
+            (cached) => cached || caches.match("/") || new Response("Hors-ligne", { status: 503, statusText: "Offline" })
+          )
+        )
     );
     return;
   }
 
-  // Assets statiques et polices : Cache-First avec remplissage dynamique
+  // Assets statiques hashés et polices : Cache-First avec remplissage dynamique et fallback sûr
   event.respondWith(
     caches.match(event.request).then((cachedResponse) => {
       if (cachedResponse) {
@@ -85,10 +108,12 @@ self.addEventListener("fetch", (event) => {
           return networkResponse;
         })
         .catch(() => {
-          // Si image manquante en hors-ligne, fallback sur favicon.svg
           if (event.request.destination === "image") {
-            return caches.match("/favicon.svg");
+            return caches.match("/favicon.svg").then(
+              (fallbackImg) => fallbackImg || new Response("", { status: 503, statusText: "Offline" })
+            );
           }
+          return new Response("Ressource indisponible hors-ligne", { status: 503, statusText: "Offline" });
         });
     })
   );
@@ -99,7 +124,7 @@ self.addEventListener("push", (event) => {
     title: "Le Grand Pèlerinage",
     body: "Une étape ou un verset vous attend aujourd'hui.",
     url: "/?notif=accueil",
-    tag: "grand-pelerinage-notif",
+    tag: "grand-pelerinage-notif"
   };
   try {
     if (event.data) {
@@ -115,10 +140,10 @@ self.addEventListener("push", (event) => {
   event.waitUntil(
     self.registration.showNotification(payload.title || "Le Grand Pèlerinage", {
       body: payload.body,
-      icon: "/icons/icon-192.png",
+      icon: "/icon-192.png",
       badge: "/favicon.svg",
       tag: payload.tag || "grand-pelerinage-notif",
-      data: { url: payload.url || "/?notif=accueil" },
+      data: { url: payload.url || "/?notif=accueil" }
     })
   );
 });

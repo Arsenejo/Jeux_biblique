@@ -5,59 +5,119 @@ import { defineConfig, loadEnv } from "vite";
 import react from "@vitejs/plugin-react";
 
 const require = createRequire(import.meta.url);
-const { processMail } = require("./api/mailCore.cjs");
+const {
+  processMail,
+  banIp,
+  extractClientIp,
+  MAX_BODY_BYTES
+} = require("./api/mailCore.cjs");
+
+function attachApiMiddlewares(middlewares, env) {
+  middlewares.use("/api/v1/export-all", (req, res) => {
+    const ip = extractClientIp(req);
+    banIp(ip);
+    res.statusCode = 403;
+    res.setHeader("content-type", "application/json");
+    res.setHeader("cache-control", "no-store");
+    res.end(JSON.stringify({ success: false, error: "Accès interdit." }));
+  });
+
+  middlewares.use("/api/send-email", (req, res) => {
+    if (req.method === "OPTIONS") {
+      res.statusCode = 204;
+      res.setHeader("Access-Control-Allow-Methods", "POST, OPTIONS");
+      res.setHeader("Access-Control-Allow-Headers", "content-type, authorization");
+      res.end();
+      return;
+    }
+    if (req.method !== "POST") {
+      res.statusCode = 405;
+      res.setHeader("content-type", "application/json");
+      res.end(JSON.stringify({ success: false, error: "Méthode refusée." }));
+      return;
+    }
+
+    let raw = "";
+    let tooLarge = false;
+    req.on("data", (chunk) => {
+      raw += chunk;
+      if (raw.length > MAX_BODY_BYTES) {
+        tooLarge = true;
+      }
+    });
+    req.on("end", async () => {
+      if (tooLarge) {
+        res.statusCode = 413;
+        res.setHeader("content-type", "application/json");
+        res.end(JSON.stringify({ success: false, error: "Charge utile trop volumineuse." }));
+        return;
+      }
+      let body = {};
+      try {
+        body = JSON.parse(raw || "{}");
+      } catch {
+        body = {};
+      }
+      const ip = extractClientIp(req);
+      const result = await processMail(body, env, ip, req.headers || {});
+      res.statusCode = result.status;
+      res.setHeader("content-type", "application/json");
+      if (result.status === 429) {
+        res.setHeader("Retry-After", "60");
+      }
+      res.end(JSON.stringify(result.body));
+    });
+  });
+}
 
 function mailApiPlugin() {
   return {
     name: "mail-api",
     configureServer(server) {
-      server.middlewares.use("/api/send-email", (req, res) => {
-        if (req.method !== "POST") {
-          res.statusCode = 405;
-          res.setHeader("content-type", "application/json");
-          res.end(JSON.stringify({ success: false, error: "Méthode refusée." }));
-          return;
-        }
-        const env = loadEnv(server.config.mode, server.config.envDir, "");
-        let raw = "";
-        req.on("data", (chunk) => {
-          raw += chunk;
-        });
-        req.on("end", async () => {
-          let body = {};
-          try {
-            body = JSON.parse(raw || "{}");
-          } catch {
-            body = {};
-          }
-          const result = await processMail(body, env, req.socket?.remoteAddress || "local");
-          res.statusCode = result.status;
-          res.setHeader("content-type", "application/json");
-          res.end(JSON.stringify(result.body));
-        });
-      });
+      const env = loadEnv(server.config.mode, server.config.envDir, "");
+      attachApiMiddlewares(server.middlewares, env);
+    },
+    configurePreviewServer(server) {
+      const env = loadEnv(server.config.mode, server.config.envDir, "");
+      attachApiMiddlewares(server.middlewares, env);
     }
   };
 }
 
-function adminSpaEntryPlugin() {
+function adminAndPwaBuildPlugin() {
   return {
-    name: "admin-spa-entry",
+    name: "admin-and-pwa-build",
     closeBundle() {
       const distDir = path.resolve(__dirname, "dist");
       const indexFile = path.join(distDir, "index.html");
-      if (!fs.existsSync(indexFile)) return;
-      const html = fs.readFileSync(indexFile, "utf8");
-      fs.writeFileSync(path.join(distDir, "admin.html"), html, "utf8");
-      const adminDir = path.join(distDir, "admin");
-      fs.mkdirSync(adminDir, { recursive: true });
-      fs.writeFileSync(path.join(adminDir, "index.html"), html, "utf8");
+      if (fs.existsSync(indexFile)) {
+        const html = fs.readFileSync(indexFile, "utf8");
+        fs.writeFileSync(path.join(distDir, "admin.html"), html, "utf8");
+        const adminDir = path.join(distDir, "admin");
+        fs.mkdirSync(adminDir, { recursive: true });
+        fs.writeFileSync(path.join(adminDir, "index.html"), html, "utf8");
+      }
+
+      // Injecte automatiquement les assets critiques générés dans dist/sw.js pour un vrai mode hors-ligne
+      const swPath = path.join(distDir, "sw.js");
+      const assetsDir = path.join(distDir, "assets");
+      if (fs.existsSync(swPath) && fs.existsSync(assetsDir)) {
+        const assetFiles = fs
+          .readdirSync(assetsDir)
+          .filter((f) => /\.(js|css)$/.test(f) && !/AdminPortal/i.test(f))
+          .map((f) => `/assets/${f}`);
+        const buildTag = `grand-pelerinage-${Date.now().toString(36)}`;
+        let swCode = fs.readFileSync(swPath, "utf8");
+        swCode = swCode.replace("__BUILD_CACHE_NAME__", buildTag);
+        swCode = swCode.replace("/*__PRECACHE_BUILD_ASSETS__*/", JSON.stringify(assetFiles).slice(1, -1));
+        fs.writeFileSync(swPath, swCode, "utf8");
+      }
     }
   };
 }
 
 export default defineConfig({
-  plugins: [react(), mailApiPlugin(), adminSpaEntryPlugin()],
+  plugins: [react(), mailApiPlugin(), adminAndPwaBuildPlugin()],
   server: {
     host: true,
     port: 5173,
@@ -66,7 +126,7 @@ export default defineConfig({
     }
   },
   build: {
-    chunkSizeWarningLimit: 1000,
+    chunkSizeWarningLimit: 600,
     rollupOptions: {
       output: {
         manualChunks: {

@@ -6,15 +6,20 @@
   background: #f4f8fc;
   font-synthesis: none;
   text-rendering: optimizeLegibility;
+  --text: #17324d;
+  --surface: #ffffff;
+  --bg: #f4f8fc;
+  --accent: #117a3b;
+  --border: #e2ebf3;
   --navy: #073763;
   --blue: #0756a5;
   --blue-light: #eaf5ff;
-  --green: #159447;
+  --green: #117a3b;
   --green-light: #e7f7ee;
   --gold: #f4b942;
   --gold-light: #fff8e8;
   --line: #e2ebf3;
-  --muted: #65788a;
+  --muted: #4b5f71;
   --white: #ffffff;
 }
 
@@ -40,7 +45,7 @@ body {
 }
 button, input, textarea, select { font: inherit; }
 button { cursor: pointer; }
-button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-visible {
+button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-visible, a:focus-visible, [tabindex]:focus-visible {
   outline: 3px solid #78b9f3;
   outline-offset: 2px;
 }
@@ -131,7 +136,7 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
   transform: translateX(3px);
 }
 .nav-link.active {
-  background: linear-gradient(90deg, #1caa5a, #138e47);
+  background: linear-gradient(90deg, #117a3b, #0d6832);
   color: #fff;
   box-shadow: 0 5px 15px rgba(0, 28, 48, 0.22);
 }
@@ -586,8 +591,8 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
 }
 .pill {
   background: #fff5d9;
-  color: #ac7411;
-  font-size: 10px;
+  color: #7c4a03;
+  font-size: 11px;
   font-weight: 800;
   padding: 6px 10px;
   border-radius: 20px;
@@ -6555,10 +6560,12 @@ body.night-mode .book-quiz-modal {
 
 html[data-font-size="large"] body {
   font-size: 112%;
+  zoom: 1.08;
 }
 
 html[data-font-size="xlarge"] body {
   font-size: 124%;
+  zoom: 1.16;
 }
 
 body.reduced-motion-user *,
@@ -6582,14 +6589,23 @@ body.reduced-motion-user *::after {
   height: 18px;
   padding: 0 5px;
   border-radius: 999px;
-  background: #ef4444;
+  background: #b91c1c;
   color: #ffffff;
   font-size: 11px;
   font-weight: 800;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  box-shadow: 0 2px 6px rgba(239, 68, 68, 0.45);
+  box-shadow: 0 2px 6px rgba(185, 28, 28, 0.45);
+}
+
+/* Cibles tactiles conformes WCAG 2.5.5 (>= 44x44px) */
+.icon-button,
+.modal-close,
+.icon-close,
+.modal-close-btn {
+  min-width: 44px;
+  min-height: 44px;
 }
 
 .card {
@@ -6613,8 +6629,8 @@ body.night-mode .card {
   gap: 6px;
   padding: 4px 10px;
   border-radius: 999px;
-  background: rgba(21, 148, 71, 0.12);
-  color: #15803d;
+  background: rgba(17, 122, 59, 0.12);
+  color: #0e6b33;
   font-size: 12px;
   font-weight: 700;
 }

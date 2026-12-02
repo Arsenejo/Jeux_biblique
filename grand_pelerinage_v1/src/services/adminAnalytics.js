@@ -1,10 +1,10 @@
 /**
- * PORTAIL D'ADMINISTRATION COMPLET (10 PILIERS) — /admin
+ * PORTAIL D'ADMINISTRATION COMPLET (12 PILIERS) — /admin
  * Église Évangélique Assemblée de la Grâce, Issia (Côte d'Ivoire)
  *
  * Confidentialité & Sécurité :
- *  - Identifiant vérifié côté client par empreinte SHA-256 salée (aucun mot de passe en clair)
- *    + authentification Firebase Auth + contrôle Firestore serveur `isAdmin()`.
+ *  - Authentification stricte via Firebase Auth (aucun mot de passe ni empreinte dans le bundle client)
+ *    + contrôle Firestore serveur `isSuperAdmin()` / `isAdmin()` et RBAC par rôle.
  *  - Zéro accès aux notes privées du Carnet Spirituel (/pelerins/{uid}/carnet).
  */
 
@@ -23,15 +23,51 @@ import {
 } from "firebase/firestore";
 import {
   signInWithEmailAndPassword,
-  createUserWithEmailAndPassword,
+  sendEmailVerification,
   signOut
 } from "firebase/auth";
 import { getFirebaseServices } from "./firebase.js";
 import { BIBLE_66_BOOKS } from "../data/bible66Books.js";
 
 export const SUPER_ADMIN_EMAIL = "koffiayawin@gmail.com";
-const ADMIN_DIGEST_SALT = "EEAG_ADMIN_V2";
-const SUPER_ADMIN_DIGEST = "57ab15bae823dec3462918f58cb6362ffd4f9fe4ccf0c412889eb46c298f234e";
+
+export const ADMIN_ROLE_TABS = {
+  super_admin: [
+    "analytics",
+    "announcements",
+    "campaigns",
+    "games",
+    "blessings",
+    "cms",
+    "moderation",
+    "users",
+    "groups",
+    "broadcast",
+    "rbac",
+    "system"
+  ],
+  enseignant: [
+    "analytics",
+    "announcements",
+    "campaigns",
+    "games",
+    "blessings",
+    "cms",
+    "groups"
+  ],
+  moderateur: [
+    "analytics",
+    "announcements",
+    "moderation",
+    "users",
+    "groups",
+    "broadcast"
+  ]
+};
+
+export function getAllowedAdminTabs(role = "") {
+  return ADMIN_ROLE_TABS[role] || [];
+}
 
 export const ADMIN_SESSION_KEY = "pelerinage_admin_session_v2";
 export const ADMIN_RATE_LIMIT_KEY = "pelerinage_admin_attempts_v2";
@@ -80,70 +116,6 @@ function writeJsonStore(key, value) {
   return value;
 }
 
-/**
- * Empreinte SHA-256 compatible navigateur (HTTPS), HTTP local et Node.js.
- */
-function sha256PureJsHex(asciiStr) {
-  const bytes = Array.from(new TextEncoder().encode(asciiStr));
-  const K = [
-    0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
-    0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
-    0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
-    0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967,
-    0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85,
-    0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
-    0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
-    0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2
-  ];
-  const H = [0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19];
-  const bitLen = bytes.length * 8;
-  bytes.push(0x80);
-  while ((bytes.length % 64) !== 56) bytes.push(0);
-  for (let i = 7; i >= 0; i -= 1) {
-    bytes.push((bitLen / Math.pow(2, i * 8)) & 0xff);
-  }
-  const rotr = (n, x) => (x >>> n) | (x << (32 - n));
-  for (let offset = 0; offset < bytes.length; offset += 64) {
-    const w = new Array(64);
-    for (let i = 0; i < 16; i += 1) {
-      w[i] =
-        (bytes[offset + i * 4] << 24) |
-        (bytes[offset + i * 4 + 1] << 16) |
-        (bytes[offset + i * 4 + 2] << 8) |
-        bytes[offset + i * 4 + 3];
-    }
-    for (let i = 16; i < 64; i += 1) {
-      const s0 = rotr(7, w[i - 15]) ^ rotr(18, w[i - 15]) ^ (w[i - 15] >>> 3);
-      const s1 = rotr(17, w[i - 2]) ^ rotr(19, w[i - 2]) ^ (w[i - 2] >>> 10);
-      w[i] = (w[i - 16] + s0 + w[i - 7] + s1) | 0;
-    }
-    let [a, b, c, d, e, f, g, h] = H;
-    for (let i = 0; i < 64; i += 1) {
-      const S1 = rotr(6, e) ^ rotr(11, e) ^ rotr(25, e);
-      const ch = (e & f) ^ (~e & g);
-      const temp1 = (h + S1 + ch + K[i] + w[i]) | 0;
-      const S0 = rotr(2, a) ^ rotr(13, a) ^ rotr(22, a);
-      const maj = (a & b) ^ (a & c) ^ (b & c);
-      const temp2 = (S0 + maj) | 0;
-      h = g; g = f; f = e; e = (d + temp1) | 0;
-      d = c; c = b; b = a; a = (temp1 + temp2) | 0;
-    }
-    H[0] = (H[0] + a) | 0; H[1] = (H[1] + b) | 0; H[2] = (H[2] + c) | 0; H[3] = (H[3] + d) | 0;
-    H[4] = (H[4] + e) | 0; H[5] = (H[5] + f) | 0; H[6] = (H[6] + g) | 0; H[7] = (H[7] + h) | 0;
-  }
-  return H.map((v) => (v >>> 0).toString(16).padStart(8, "0")).join("");
-}
-
-export async function computeSha256Hex(input = "") {
-  try {
-    if (typeof globalThis !== "undefined" && globalThis.crypto?.subtle?.digest) {
-      const buf = await globalThis.crypto.subtle.digest("SHA-256", new TextEncoder().encode(String(input)));
-      return Array.from(new Uint8Array(buf)).map((b) => b.toString(16).padStart(2, "0")).join("");
-    }
-  } catch {}
-  return sha256PureJsHex(String(input));
-}
-
 export function isRouteAdmin(pathname = "") {
   const clean = String(pathname || "").replace(/\/+$/, "");
   return clean === "/admin";
@@ -170,11 +142,18 @@ export function resetAdminRateLimitForTests() {
 export function loadAdminSession(now = Date.now()) {
   const raw =
     (typeof sessionStorage !== "undefined" && sessionStorage.getItem(ADMIN_SESSION_KEY)) ||
-    (typeof localStorage !== "undefined" && localStorage.getItem(ADMIN_SESSION_KEY));
+    null;
   if (!raw) return null;
   try {
     const parsed = JSON.parse(raw);
-    if (!parsed || !parsed.email || (parsed.expiresAt && parsed.expiresAt < now)) {
+    if (
+      !parsed ||
+      !parsed.email ||
+      !parsed.uid ||
+      !parsed.cloudConnected ||
+      !ADMIN_ROLE_TABS[parsed.role] ||
+      (parsed.expiresAt && parsed.expiresAt < now)
+    ) {
       logoutAdminSession();
       return null;
     }
@@ -197,11 +176,49 @@ export async function logoutAdminSession() {
   }
 }
 
+export async function resendAdminVerificationEmail() {
+  const { auth } = getFirebaseServices();
+  if (!auth?.currentUser) {
+    return { ok: false, error: "Aucune session Firebase active." };
+  }
+  if (auth.currentUser.emailVerified) {
+    return { ok: true, alreadyVerified: true };
+  }
+  try {
+    await sendEmailVerification(auth.currentUser);
+    return { ok: true };
+  } catch {
+    return { ok: false, error: "Impossible d'envoyer l'e-mail de vérification maintenant. Réessayez dans quelques instants." };
+  }
+}
+
 /**
- * Authentification stricte du portail /admin par e-mail + mot de passe.
- * Vérifie le digest SHA-256 salé + tente la session Firebase Auth pour les écritures `isAdmin()`.
+ * Vérifie si l'utilisateur Firebase courant possède un rôle administrateur autorisé.
  */
-export async function verifyAdminCredentials(email = "", password = "", now = Date.now()) {
+export async function resolveFirebaseAdminRole(firebaseUser, dbOverride = null) {
+  if (!firebaseUser || !firebaseUser.uid) return null;
+  const email = String(firebaseUser.email || "").trim().toLowerCase();
+  if (email && email === SUPER_ADMIN_EMAIL) {
+    return "super_admin";
+  }
+  const db = dbOverride || getFirebaseServices().db;
+  if (db) {
+    try {
+      const teamSnap = await getDoc(doc(db, "admins_eglise", firebaseUser.uid));
+      if (teamSnap.exists()) {
+        const role = teamSnap.data()?.role;
+        if (ADMIN_ROLE_TABS[role]) return role;
+      }
+    } catch {}
+  }
+  return null;
+}
+
+/**
+ * Authentification stricte du portail /admin via Firebase Auth uniquement.
+ * Aucun hash client, aucun mot de passe en dur et aucun repli hors-ligne falsifiable.
+ */
+export async function verifyAdminCredentials(email = "", password = "", now = Date.now(), deps = {}) {
   const cleanEmail = String(email || "").trim().toLowerCase();
   const rawPass = String(password || "");
   if (!cleanEmail || !rawPass) {
@@ -217,42 +234,25 @@ export async function verifyAdminCredentials(email = "", password = "", now = Da
     };
   }
 
-  let authorizedRole = null;
-  const candidateDigest = await computeSha256Hex(`${cleanEmail}::${ADMIN_DIGEST_SALT}::${rawPass}`);
-  if (cleanEmail === SUPER_ADMIN_EMAIL && candidateDigest === SUPER_ADMIN_DIGEST) {
-    authorizedRole = "super_admin";
-  }
-
-  let firebaseSignedIn = false;
-  let firebaseUid = null;
   const { auth, db } = getFirebaseServices();
+  const signInFn = deps.signInFn || (auth ? (e, p) => signInWithEmailAndPassword(auth, e, p) : null);
 
-  // Vérification Firebase Auth réelle (aussi supportée pour les co-admins ajoutés dans /admins_eglise)
-  if (auth && (authorizedRole || cleanEmail.includes("@"))) {
-    try {
-      const cred = await signInWithEmailAndPassword(auth, cleanEmail, rawPass);
-      firebaseSignedIn = true;
-      firebaseUid = cred.user?.uid || null;
-      if (!authorizedRole && db && firebaseUid) {
-        try {
-          const teamSnap = await getDoc(doc(db, "admins_eglise", firebaseUid));
-          if (teamSnap.exists()) {
-            authorizedRole = teamSnap.data()?.role || "moderateur";
-          }
-        } catch {}
-      }
-    } catch (err) {
-      if (authorizedRole === "super_admin" && (err?.code === "auth/user-not-found" || err?.code === "auth/invalid-credential")) {
-        try {
-          const created = await createUserWithEmailAndPassword(auth, cleanEmail, rawPass);
-          firebaseSignedIn = true;
-          firebaseUid = created.user?.uid || null;
-        } catch {}
-      }
-    }
+  if (!signInFn) {
+    return {
+      ok: false,
+      error: "Service d'authentification Firebase indisponible. Vérifiez la connexion réseau."
+    };
   }
 
-  if (!authorizedRole) {
+  let firebaseUser = null;
+  try {
+    const cred = await signInFn(cleanEmail, rawPass);
+    firebaseUser = cred?.user || null;
+  } catch {
+    firebaseUser = null;
+  }
+
+  if (!firebaseUser || !firebaseUser.uid) {
     const count = recordFailedAttempt(now);
     const left = Math.max(0, MAX_FAILED_ATTEMPTS - count);
     return {
@@ -261,25 +261,44 @@ export async function verifyAdminCredentials(email = "", password = "", now = Da
     };
   }
 
+  const authorizedRole = deps.resolveRoleFn
+    ? await deps.resolveRoleFn(firebaseUser)
+    : await resolveFirebaseAdminRole(firebaseUser, db);
+
+  if (!authorizedRole || !ADMIN_ROLE_TABS[authorizedRole]) {
+    if (auth?.currentUser && !deps.signInFn) {
+      try {
+        await signOut(auth);
+      } catch {}
+    }
+    const count = recordFailedAttempt(now);
+    const left = Math.max(0, MAX_FAILED_ATTEMPTS - count);
+    return {
+      ok: false,
+      error: `Ce compte n'est pas autorisé à accéder au portail d'administration (${left} tentative(s) restante(s)).`
+    };
+  }
+
   resetAdminRateLimitForTests();
   const session = {
-    email: cleanEmail,
+    email: String(firebaseUser.email || cleanEmail).trim().toLowerCase(),
     role: authorizedRole,
-    uid: firebaseUid || "super-admin-local",
-    cloudConnected: firebaseSignedIn,
+    uid: firebaseUser.uid,
+    emailVerified: Boolean(firebaseUser.emailVerified),
+    cloudConnected: true,
     loggedInAt: now,
     expiresAt: now + SESSION_TTL_MS
   };
 
   try {
     if (typeof sessionStorage !== "undefined") sessionStorage.setItem(ADMIN_SESSION_KEY, JSON.stringify(session));
-    if (typeof localStorage !== "undefined") localStorage.setItem(ADMIN_SESSION_KEY, JSON.stringify(session));
+    if (typeof localStorage !== "undefined") localStorage.removeItem(ADMIN_SESSION_KEY);
   } catch {}
 
   await recordAdminAuditLog({
     action: "Connexion Administrateur",
-    details: `Connexion réussie au portail /admin (${authorizedRole}${firebaseSignedIn ? " · Firebase Auth connecté" : ""})`,
-    actorEmail: cleanEmail
+    details: `Connexion Firebase Auth vérifiée (${authorizedRole})`,
+    actorEmail: session.email
   });
 
   return { ok: true, session };
@@ -398,12 +417,11 @@ export async function fetchChurchAnnouncements() {
   try {
     const q = query(collection(db, "annonces_eglise"), orderBy("createdAt", "desc"), limit(20));
     const snap = await getDocs(q);
-    const cloud = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
-    const map = new Map();
-    [...cloud, ...local].forEach((a) => {
-      if (a && a.id) map.set(a.id, a);
-    });
-    return Array.from(map.values()).sort((a, b) => (b.epingle ? 1 : 0) - (a.epingle ? 1 : 0) || (b.createdAt || 0) - (a.createdAt || 0));
+    const cloud = snap.docs
+      .map((d) => ({ id: d.id, ...d.data() }))
+      .sort((a, b) => (b.epingle ? 1 : 0) - (a.epingle ? 1 : 0) || (b.createdAt || 0) - (a.createdAt || 0));
+    writeJsonStore(LOCAL_ANNOUNCEMENTS_KEY, cloud);
+    return cloud;
   } catch {
     return local;
   }
@@ -796,16 +814,54 @@ export async function removeAdminMember(uidOrEmail) {
   if (uidOrEmail === SUPER_ADMIN_EMAIL || uidOrEmail === "owner-eeag") {
     return { ok: false, error: "Le Super Administrateur principal ne peut pas être retiré." };
   }
-  const next = loadAdminTeam().filter((m) => m.uid !== uidOrEmail && m.email !== uidOrEmail);
+  const currentTeam = loadAdminTeam();
+  const targetMember = currentTeam.find((m) => m.uid === uidOrEmail || m.email === uidOrEmail);
+  const resolvedUid = targetMember?.uid || uidOrEmail;
+  const next = currentTeam.filter((m) => m.uid !== uidOrEmail && m.email !== uidOrEmail);
   writeJsonStore(ADMIN_TEAM_KEY, next);
   const { db, auth } = getFirebaseServices();
-  if (db && auth?.currentUser?.uid && uidOrEmail && !uidOrEmail.includes("@")) {
+  if (db && auth?.currentUser?.uid && resolvedUid && !String(resolvedUid).includes("@") && resolvedUid !== "owner-eeag") {
     try {
-      await deleteDoc(doc(db, "admins_eglise", uidOrEmail));
+      await deleteDoc(doc(db, "admins_eglise", String(resolvedUid)));
     } catch {}
   }
-  await recordAdminAuditLog({ action: "Retrait rôle admin", details: uidOrEmail });
+  await recordAdminAuditLog({ action: "Retrait rôle admin", details: `${targetMember?.email || uidOrEmail} (${resolvedUid})` });
   return { ok: true, team: next };
+}
+
+export async function fetchAdminTeamFromCloud() {
+  const local = loadAdminTeam();
+  const { db, auth } = getFirebaseServices();
+  if (!db || !auth?.currentUser?.uid) return local;
+  try {
+    const snap = await getDocs(query(collection(db, "admins_eglise"), limit(50)));
+    const cloud = snap.docs.map((d) => ({ uid: d.id, ...d.data() }));
+    const hasOwner = cloud.some((m) => m.email === SUPER_ADMIN_EMAIL || m.role === "super_admin");
+    const merged = hasOwner
+      ? cloud
+      : [{ uid: "owner-eeag", email: SUPER_ADMIN_EMAIL, nom: "Super Administrateur EEAG", role: "super_admin" }, ...cloud];
+    writeJsonStore(ADMIN_TEAM_KEY, merged);
+    return merged;
+  } catch {
+    return local;
+  }
+}
+
+export async function fetchAdminAuditLogsFromCloud() {
+  const local = loadAdminAuditLogs();
+  const { db, auth } = getFirebaseServices();
+  if (!db || !auth?.currentUser?.uid) return local;
+  try {
+    const snap = await getDocs(query(collection(db, "audit_logs"), orderBy("timestamp", "desc"), limit(50)));
+    const cloud = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+    if (cloud.length > 0) {
+      writeJsonStore(ADMIN_AUDIT_LOGS_KEY, cloud);
+      return cloud;
+    }
+    return local;
+  } catch {
+    return local;
+  }
 }
 
 export function loadAdminAuditLogs() {
@@ -888,14 +944,23 @@ export function buildFullAdminBackupPayload(extraState = {}) {
   };
 }
 
+function sanitizeCsvCell(value) {
+  let s = String(value ?? "").replace(/[\r\n]+/g, " ").trim();
+  // Neutralisation anti-injection de formules tableur (Excel/LibreOffice : =, +, -, @, tab)
+  if (/^[=+\-@\t\r]/.test(s)) {
+    s = `'${s}`;
+  }
+  return `"${s.replace(/"/g, '""')}"`;
+}
+
 export function exportLeaderboardCsv(entries = []) {
   const header = ["Rang", "Nom / Pseudo", "XP", "Perles", "Étapes Validées"];
   const rows = (Array.isArray(entries) ? entries : []).map((u, i) => [
     i + 1,
-    `"${String(u.nom || u.pseudo || "Pèlerin").replace(/"/g, '""')}"`,
-    Number(u.xp || u.scoreTotal) || 0,
-    Number(u.pearls || u.etoilesTotal) || 0,
-    Number(u.stagesValidees || u.niveauxDebloques) || 0
+    sanitizeCsvCell(u.nom || u.pseudo || "Pèlerin"),
+    Number(u.xp ?? u.points ?? u.scoreTotal) || 0,
+    Number(u.pearls ?? u.perles ?? u.etoilesTotal) || 0,
+    Number(u.stagesValidees ?? u.niveauxDebloques) || 0
   ]);
   return [header.join(","), ...rows.map((r) => r.join(","))].join("\n");
 }
@@ -1118,4 +1183,123 @@ export async function saveBlessingCardSettings({ defaultDedication, churchSubtit
   };
   await persistBlessingsConfig(next, "Paramètres cartes bénédiction", next.shareUrl);
   return next;
+}
+
+/**
+ * Synchronisation descendante (Cloud Firestore -> appareils joueurs & /admin).
+ * Charge en parallèle (0 N+1) toutes les configurations gérées dans /admin
+ * afin que les changements publiés par les responsables se propagent réellement à toute l'Église.
+ */
+export async function hydrateAdminConfigsFromCloud(dbOverride = null) {
+  const db = dbOverride || getFirebaseServices().db;
+  const fallback = {
+    gamesConfig: loadGamesAdminConfig(),
+    blessingsConfig: loadBlessingsConfig(),
+    weeklySpiritualConfig: loadWeeklySpiritualConfig(),
+    systemFlags: loadSystemFlags(),
+    blacklist: loadDynamicBlacklist(),
+    customBibleContents: loadCustomBibleContents(),
+    campaigns: loadChurchCampaigns(),
+    announcements: loadLocalAnnouncements(),
+    hydratedFromCloud: false
+  };
+  if (!db) return fallback;
+
+  const [
+    jeuxRes,
+    benedictionsRes,
+    hebdoRes,
+    systemeRes,
+    moderationRes,
+    cmsRes,
+    campagnesRes,
+    annoncesRes
+  ] = await Promise.allSettled([
+    getDoc(doc(db, "config_eglise", "jeux")),
+    getDoc(doc(db, "config_eglise", "benedictions")),
+    getDoc(doc(db, "config_eglise", "hebdo")),
+    getDoc(doc(db, "config_eglise", "systeme")),
+    getDoc(doc(db, "config_eglise", "moderation")),
+    getDocs(query(collection(db, "contenus_bibliques"), limit(50))),
+    getDocs(query(collection(db, "campagnes_eglise"), limit(20))),
+    getDocs(query(collection(db, "annonces_eglise"), orderBy("createdAt", "desc"), limit(20)))
+  ]);
+
+  let hydrated = false;
+
+  if (jeuxRes.status === "fulfilled" && jeuxRes.value?.exists?.()) {
+    const d = jeuxRes.value.data();
+    writeJsonStore(GAMES_ADMIN_CONFIG_KEY, {
+      ...DEFAULT_GAMES_ADMIN_CONFIG,
+      ...d,
+      enabledGames: { ...DEFAULT_GAMES_ADMIN_CONFIG.enabledGames, ...(d?.enabledGames || {}) }
+    });
+    hydrated = true;
+  }
+
+  if (benedictionsRes.status === "fulfilled" && benedictionsRes.value?.exists?.()) {
+    const d = benedictionsRes.value.data();
+    writeJsonStore(BLESSINGS_ADMIN_KEY, {
+      cards: Array.isArray(d?.cards) && d.cards.length > 0 ? d.cards : DEFAULT_BLESSING_CARDS,
+      themes: Array.isArray(d?.themes) && d.themes.length > 0 ? d.themes : DEFAULT_BLESSING_THEMES,
+      defaultDedication: d?.defaultDedication || DEFAULT_BLESSINGS_SETTINGS.defaultDedication,
+      churchSubtitle: d?.churchSubtitle || DEFAULT_BLESSINGS_SETTINGS.churchSubtitle,
+      shareUrl: d?.shareUrl || DEFAULT_BLESSINGS_SETTINGS.shareUrl
+    });
+    hydrated = true;
+  }
+
+  if (hebdoRes.status === "fulfilled" && hebdoRes.value?.exists?.()) {
+    writeJsonStore(WEEKLY_SPIRITUAL_KEY, { ...DEFAULT_WEEKLY_CONFIG, ...hebdoRes.value.data() });
+    hydrated = true;
+  }
+
+  if (systemeRes.status === "fulfilled" && systemeRes.value?.exists?.()) {
+    writeJsonStore(SYSTEM_FLAGS_KEY, { ...DEFAULT_SYSTEM_FLAGS, ...systemeRes.value.data() });
+    hydrated = true;
+  }
+
+  if (moderationRes.status === "fulfilled" && moderationRes.value?.exists?.()) {
+    const words = moderationRes.value.data()?.blacklist;
+    if (Array.isArray(words)) {
+      writeJsonStore(DYNAMIC_BLACKLIST_KEY, words);
+      hydrated = true;
+    }
+  }
+
+  if (cmsRes.status === "fulfilled" && cmsRes.value?.docs) {
+    const items = cmsRes.value.docs
+      .map((d) => ({ id: d.id, ...d.data() }))
+      .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+    writeJsonStore(CUSTOM_BIBLE_CMS_KEY, items);
+    hydrated = true;
+  }
+
+  if (campagnesRes.status === "fulfilled" && campagnesRes.value?.docs) {
+    const camps = campagnesRes.value.docs
+      .map((d) => ({ id: d.id, ...d.data() }))
+      .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+    writeJsonStore(CAMPAIGNS_STORAGE_KEY, camps);
+    hydrated = true;
+  }
+
+  if (annoncesRes.status === "fulfilled" && annoncesRes.value?.docs) {
+    const anns = annoncesRes.value.docs
+      .map((d) => ({ id: d.id, ...d.data() }))
+      .sort((a, b) => (b.epingle ? 1 : 0) - (a.epingle ? 1 : 0) || (b.createdAt || 0) - (a.createdAt || 0));
+    writeJsonStore(LOCAL_ANNOUNCEMENTS_KEY, anns);
+    hydrated = true;
+  }
+
+  return {
+    gamesConfig: loadGamesAdminConfig(),
+    blessingsConfig: loadBlessingsConfig(),
+    weeklySpiritualConfig: loadWeeklySpiritualConfig(),
+    systemFlags: loadSystemFlags(),
+    blacklist: loadDynamicBlacklist(),
+    customBibleContents: loadCustomBibleContents(),
+    campaigns: loadChurchCampaigns(),
+    announcements: loadLocalAnnouncements(),
+    hydratedFromCloud: hydrated
+  };
 }

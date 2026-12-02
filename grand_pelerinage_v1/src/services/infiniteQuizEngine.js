@@ -41,21 +41,76 @@ function shuffle(array) {
   return arr;
 }
 
+function loadCustomArenaQcmItems() {
+  try {
+    if (typeof localStorage === "undefined") return [];
+    const raw = localStorage.getItem("pelerinage_custom_bible_cms_v2");
+    const parsed = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed)
+      ? parsed.filter((c) => c && c.type === "qcm" && c.question && Array.isArray(c.options) && c.options.length >= 2)
+      : [];
+  } catch {
+    return [];
+  }
+}
+
+function generateCustomCmsQcmQuestion(customItems, seedIndex) {
+  const item = customItems[Math.floor(Math.random() * customItems.length)];
+  const correctIdx = Math.max(0, Number(item.correctIndex) || 0);
+  return {
+    id: `arena-cms-${item.id || Date.now()}-${seedIndex}`,
+    titre: `Question de l'Église · ${item.livre || "Bible"}`,
+    ref: item.ref || item.livre || "LSG 1910",
+    difficulte: "intermediaire",
+    type: "qcm",
+    consigne: item.question,
+    options: shuffle(
+      item.options.map((text, idx) => ({
+        text,
+        correct: idx === correctIdx
+      }))
+    ),
+    conseilRecherche: `📖 Passage proposé par les responsables : ${item.ref}.`,
+    explication: item.explication || `Référence : ${item.ref} (Louis Segond 1910).`,
+    recompense: { xp: 35, perles: 1 }
+  };
+}
+
 /**
- * Générateur procédural d'une question d'Arène
+ * Générateur procédural d'une question d'Arène — respecte la difficulté et intègre les QCM du CMS /admin
  */
 export function generateArenaQuestion(difficulty = "intermediaire", seedIndex = 0) {
-  const generators = [
-    generateBookSectionQuestion,
-    generateBookAuthorQuestion,
-    generateBookChapterQuestion,
-    generateGoldVerseQuestion,
-    generateBookMasterChallenge,
-    generateTrueFalseArenaQuestion,
-    generateWhoSaidArenaQuestion
-  ];
+  const customQcms = loadCustomArenaQcmItems();
+  if (customQcms.length > 0 && Math.random() < 0.25) {
+    return generateCustomCmsQcmQuestion(customQcms, seedIndex);
+  }
 
-  const chosenGen = generators[Math.floor(Math.random() * generators.length)];
+  const generatorsByDifficulty = {
+    debutant: [
+      generateBookSectionQuestion,
+      generateTrueFalseArenaQuestion,
+      generateWhoSaidArenaQuestion,
+      generateBookMasterChallenge
+    ],
+    intermediaire: [
+      generateBookSectionQuestion,
+      generateBookAuthorQuestion,
+      generateGoldVerseQuestion,
+      generateBookMasterChallenge,
+      generateTrueFalseArenaQuestion,
+      generateWhoSaidArenaQuestion
+    ],
+    avance: [
+      generateBookAuthorQuestion,
+      generateBookChapterQuestion,
+      generateGoldVerseQuestion,
+      generateBookMasterChallenge,
+      generateWhoSaidArenaQuestion
+    ]
+  };
+
+  const pool = generatorsByDifficulty[difficulty] || generatorsByDifficulty.intermediaire;
+  const chosenGen = pool[Math.floor(Math.random() * pool.length)];
   return chosenGen(difficulty, seedIndex);
 }
 
@@ -176,15 +231,19 @@ function generateGoldVerseQuestion(difficulty, seedIndex) {
   const book = booksWithVerse[Math.floor(Math.random() * booksWithVerse.length)] || BIBLE_66_BOOKS[0];
   const verse = book.versetOr;
 
-  // Découper le verset pour en faire un cloze
+  // Découper le verset avec frontières compatibles accents français (Éternel, grâce, âme)
   const words = verse.texte.replace(/[.,;:!?«»"]/g, "").split(/\s+/).filter(w => w.length >= 5);
   const targetWord = words[Math.floor(words.length / 2)] || words[0] || "Dieu";
-
-  const parts = verse.texte.split(new RegExp(`\\b${targetWord}\\b`, "i"));
-  if (parts.length >= 2) {
+  const escapedTarget = targetWord.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const match = new RegExp(`(^|[^\\p{L}\\p{N}])(${escapedTarget})(?=$|[^\\p{L}\\p{N}])`, "iu").exec(verse.texte);
+  if (match) {
+    const startIdx = match.index + match[1].length;
+    const matchedWord = match[2];
+    const phraseAvant = verse.texte.slice(0, startIdx);
+    const phraseApres = verse.texte.slice(startIdx + matchedWord.length);
     const wrongWords = shuffle([
       "lumière", "vérité", "force", "gloire", "paix", "justice", "foi", "grâce", "amour", "parole", "sagesse"
-    ].filter(w => w.toLowerCase() !== targetWord.toLowerCase())).slice(0, 3);
+    ].filter(w => w.toLowerCase() !== matchedWord.toLowerCase())).slice(0, 3);
 
     return {
       id: `arena-gld-${Date.now()}-${seedIndex}`,
@@ -193,10 +252,10 @@ function generateGoldVerseQuestion(difficulty, seedIndex) {
       difficulte: "intermediaire",
       type: "cloze",
       consigne: `Complète ce verset d'or fondamental du livre de ${book.nom}.`,
-      phraseAvant: parts[0],
-      phraseApres: parts.slice(1).join(targetWord),
-      motCorrect: targetWord,
-      options: shuffle([targetWord, wrongWords[0] || "foi", wrongWords[1] || "paix", wrongWords[2] || "grâce"]),
+      phraseAvant,
+      phraseApres,
+      motCorrect: matchedWord,
+      options: shuffle([matchedWord, wrongWords[0] || "foi", wrongWords[1] || "paix", wrongWords[2] || "grâce"]),
       conseilRecherche: `📖 Médite ${verse.ref}. Ce verset résume l'esprit de ${book.nom}.`,
       explication: `Texte intégral : « ${verse.texte} » (${verse.ref}).`,
       recompense: { xp: 45, perles: 2 }

@@ -74,11 +74,17 @@ import {
 } from "../src/services/notificationsEngine.js";
 
 import { COLLECTIVE_CHALLENGES } from "../src/services/churchGroupCloud.js";
-import { validatePrayerContent } from "../src/services/moderation.js";
+import { validatePrayerContent, validateCommunityMessage } from "../src/services/moderation.js";
+import { loadGroup, saveGroup, leaveGroup } from "../src/services/churchGroup.js";
+import { contributeCollectiveChallenge } from "../src/services/churchGroupCloud.js";
+import { generateArenaQuestion } from "../src/services/infiniteQuizEngine.js";
+import { BIBLE_66_BOOKS } from "../src/data/bible66Books.js";
 import {
   SUPER_ADMIN_EMAIL,
   isRouteAdmin,
   verifyAdminCredentials,
+  loadAdminSession,
+  getAllowedAdminTabs,
   resetAdminRateLimitForTests,
   buildChurchAdminMetrics,
   getPedagogicalDifficultyInsights,
@@ -165,8 +171,8 @@ test("V2.0 Données bibliques LSG 1910 — intégrité des corpus et référence
   assert.ok(TREASURE_RIDDLE_ADVENTURES.length >= 4);
   assert.ok(LISTEN_AND_RECOGNIZE_ITEMS.length >= 8);
   assert.ok(CHARACTER_JOURNEYS_DATA.length >= 10);
-  assert.equal(Object.keys(EXTENDED_BIBLE_CHAPTERS).length, 10);
-  assert.ok(Object.keys(BOOK_INTRODUCTIONS).length >= 16);
+  assert.ok(Object.keys(EXTENDED_BIBLE_CHAPTERS).length >= 12);
+  assert.ok(Object.keys(BOOK_INTRODUCTIONS).length >= 18);
   assert.equal(THEMATIC_PATHS_DATA.length, 6);
 });
 
@@ -421,7 +427,7 @@ test("V2.0 Responsivité Multi-Appareils — smartphones compacts, tablettes, gr
   assert.ok(stylesCss.includes("max-width: calc(100vw - 210px)"));
 });
 
-test("Portail /admin isolé — routage strict, aucun accès public et authentification SHA-256 sécurisée", async () => {
+test("Portail /admin isolé — routage strict, Firebase Auth sans secret client, RBAC et anti-brute-force", async () => {
   assert.equal(isRouteAdmin("/admin"), true);
   assert.equal(isRouteAdmin("/admin/"), true);
   assert.equal(isRouteAdmin("/"), false);
@@ -433,38 +439,75 @@ test("Portail /admin isolé — routage strict, aucun accès public et authentif
   );
   assert.equal(communityView.includes("Espace Responsables"), false, "Aucun bouton admin ne doit figurer dans la vue publique");
 
-  // Aucun fichier dans src/ ne doit contenir le mot de passe en clair
-  const secretStr = ["Password", "1234"].join("");
+  // Aucun fichier dans src/ ne doit contenir de mot de passe, sel statique ou digest SHA-256 admin
   const walkSrc = (dir) => {
     for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
       const full = path.join(dir, entry.name);
       if (entry.isDirectory()) walkSrc(full);
       else if (/\.(js|jsx)$/.test(entry.name)) {
         const content = fs.readFileSync(full, "utf8");
-        assert.equal(content.includes(secretStr), false, `Aucun mot de passe en clair toléré dans ${entry.name}`);
+        assert.equal(content.includes("SUPER_ADMIN_DIGEST"), false, `Aucun hash admin toléré dans ${entry.name}`);
+        assert.equal(content.includes("ADMIN_DIGEST_SALT"), false, `Aucun sel admin toléré dans ${entry.name}`);
       }
     }
   };
   walkSrc(path.join(appRoot, "src"));
 
+  // Vérification stricte via Firebase Auth injecté (aucun secret réel en dur dans les tests)
+  const fakeSignIn = async (email, pw) => {
+    if (email === SUPER_ADMIN_EMAIL && pw === "mock-valid-firebase-auth") {
+      return { user: { uid: "uid-super-1", email: SUPER_ADMIN_EMAIL, emailVerified: true } };
+    }
+    if (email === "moniteur@eeag.ci" && pw === "mock-teacher-auth") {
+      return { user: { uid: "uid-teach-1", email: "moniteur@eeag.ci", emailVerified: true } };
+    }
+    throw new Error("auth/invalid-credential");
+  };
+  const fakeResolveRole = async (u) => (u.email === SUPER_ADMIN_EMAIL ? "super_admin" : u.uid === "uid-teach-1" ? "enseignant" : null);
+
   resetAdminRateLimitForTests();
-  const wrongPw = await verifyAdminCredentials(SUPER_ADMIN_EMAIL, "MauvaisMotDePasse");
+  const wrongPw = await verifyAdminCredentials(SUPER_ADMIN_EMAIL, "mauvais-mdp", Date.now(), { signInFn: fakeSignIn, resolveRoleFn: fakeResolveRole });
   assert.equal(wrongPw.ok, false);
 
-  const wrongEmail = await verifyAdminCredentials("visiteur@example.com", secretStr);
+  const wrongEmail = await verifyAdminCredentials("visiteur@example.com", "mock-valid-firebase-auth", Date.now(), { signInFn: fakeSignIn, resolveRoleFn: fakeResolveRole });
   assert.equal(wrongEmail.ok, false);
 
-  const valid = await verifyAdminCredentials(SUPER_ADMIN_EMAIL, secretStr);
+  const valid = await verifyAdminCredentials(SUPER_ADMIN_EMAIL, "mock-valid-firebase-auth", Date.now(), { signInFn: fakeSignIn, resolveRoleFn: fakeResolveRole });
   assert.equal(valid.ok, true);
   assert.equal(valid.session.role, "super_admin");
-  assert.equal(valid.session.email, SUPER_ADMIN_EMAIL);
+  assert.equal(valid.session.cloudConnected, true);
+  assert.equal(valid.session.emailVerified, true);
+
+  const teacher = await verifyAdminCredentials("moniteur@eeag.ci", "mock-teacher-auth", Date.now(), { signInFn: fakeSignIn, resolveRoleFn: fakeResolveRole });
+  assert.equal(teacher.ok, true);
+  assert.equal(teacher.session.role, "enseignant");
+  assert.equal(getAllowedAdminTabs("enseignant").includes("rbac"), false, "Un enseignant ne doit pas accéder au RBAC");
+  assert.equal(getAllowedAdminTabs("enseignant").includes("system"), false, "Un enseignant ne doit pas accéder aux paramètres système");
+  assert.equal(getAllowedAdminTabs("moderateur").includes("games"), false, "Un modérateur ne doit pas accéder au Studio des Jeux");
+  assert.equal(getAllowedAdminTabs("super_admin").length, 12);
+
+  // Neutralisation d'injection de formules CSV
+  const safeCsv = exportLeaderboardCsv([{ nom: "=CMD|' /C calc'!A0", xp: 100, pearls: 5, stagesValidees: 2 }]);
+  assert.ok(safeCsv.includes(`"'=CMD|' /C calc'!A0"`), "Une formule CSV malveillante doit être neutralisée par apostrophe");
+
+  // Rejet d'une session forgée sans drapeau cloudConnected
+  const prevSS = globalThis.sessionStorage;
+  const ssMap = new Map([["pelerinage_admin_session_v2", JSON.stringify({ email: "hacker@x.com", role: "super_admin", expiresAt: Date.now() + 99999 })]]);
+  globalThis.sessionStorage = {
+    getItem: (k) => (ssMap.has(k) ? ssMap.get(k) : null),
+    setItem: (k, v) => ssMap.set(k, String(v)),
+    removeItem: (k) => ssMap.delete(k)
+  };
+  assert.equal(loadAdminSession(), null, "Une session locale forgée sans cloudConnected ni uid doit être rejetée");
+  if (prevSS === undefined) delete globalThis.sessionStorage;
+  else globalThis.sessionStorage = prevSS;
 
   // Rate limit anti-brute-force après 5 échecs consécutifs
   resetAdminRateLimitForTests();
   for (let i = 0; i < 5; i += 1) {
-    await verifyAdminCredentials(SUPER_ADMIN_EMAIL, `bad-${i}`, 1000000 + i * 100);
+    await verifyAdminCredentials(SUPER_ADMIN_EMAIL, `bad-${i}`, 1000000 + i * 100, { signInFn: fakeSignIn, resolveRoleFn: fakeResolveRole });
   }
-  const locked = await verifyAdminCredentials(SUPER_ADMIN_EMAIL, secretStr, 1001000);
+  const locked = await verifyAdminCredentials(SUPER_ADMIN_EMAIL, "mock-valid-firebase-auth", 1001000, { signInFn: fakeSignIn, resolveRoleFn: fakeResolveRole });
   assert.equal(locked.ok, false);
   assert.equal(locked.rateLimited, true);
   resetAdminRateLimitForTests();
@@ -722,6 +765,93 @@ test("Pilier 12 /admin — Cartes de Bénédiction : catalogue LSG 1910, thèmes
     assert.ok(adminPortalSrc.includes('id: "blessings"'));
     const blessingModalSrc = fs.readFileSync(path.join(appRoot, "src", "components", "BlessingShareModal.jsx"), "utf8");
     assert.ok(blessingModalSrc.includes("loadBlessingsConfig"));
+  } finally {
+    if (prevLS === undefined) delete globalThis.localStorage;
+    else globalThis.localStorage = prevLS;
+  }
+});
+
+test("Correctifs d'audit critiques — Modération biblique, Groupes, Réconciliation, Quiz 66 livres, PWA & En-têtes", async () => {
+  const prevLS = globalThis.localStorage;
+  const store = new Map();
+  globalThis.localStorage = {
+    getItem: (k) => (store.has(k) ? store.get(k) : null),
+    setItem: (k, v) => store.set(k, String(v)),
+    removeItem: (k) => store.delete(k)
+  };
+
+  try {
+    // 1. Modération : ne doit plus bloquer les mots bibliques légitimes (Scunthorpe fix)
+    assert.equal(validatePrayerContent("Celui qui habite sous l'abri du Très-Haut repose à l'ombre du Tout-Puissant.", "Samuel").valid, true);
+    assert.equal(validatePrayerContent("Seigneur brise les chaines et donne-nous la paix !", "Esther").valid, true);
+    assert.equal(validatePrayerContent("Je n'ai trouvé nulle part une si grande foi, la réunion n'est pas annulée.", "Luc").valid, true);
+    assert.equal(validatePrayerContent("Visite mon site arnaque-crypto.com maintenant", "Bot").valid, false);
+    // Liste noire dynamique appliquée aussi à validateCommunityMessage
+    await saveDynamicBlacklist(["spamsecret"]);
+    assert.equal(validateCommunityMessage("Offre spamsecret pour toi").valid, false);
+
+    // 2. Groupes d'Église : loadGroup préserve members/challengeProgress/ownerUid et pas d'écrasement EEAG01 sans groupe
+    leaveGroup();
+    assert.equal(await contributeCollectiveChallenge("col-read-jean", 1), null);
+    saveGroup({
+      code: "ISSIA7",
+      nom: "Jeunesse Issia",
+      ownerUid: "uid-owner-1",
+      ownerName: "Pasteur",
+      createdAt: 1000,
+      members: [{ uid: "uid-owner-1", name: "Pasteur", role: "responsable", xp: 100 }],
+      challengeProgress: { "col-read-jean": 4 },
+      weekDone: {}
+    });
+    const loadedGroup = loadGroup();
+    assert.equal(loadedGroup.members.length, 1);
+    assert.equal(loadedGroup.challengeProgress["col-read-jean"], 4);
+    assert.equal(loadedGroup.ownerUid, "uid-owner-1");
+    const afterContrib = await contributeCollectiveChallenge("col-read-jean", 1);
+    assert.equal(afterContrib.challengeProgress["col-read-jean"], 5);
+    assert.equal(afterContrib.members.length, 1);
+
+    // 3. Réconciliation : préserve playedCharacters, accessibility et prend le max de gameStats
+    const rec = reconcilePelerinData(
+      { saved: { completedStages: [1], xp: 50, pearls: 2, playedCharacters: ["char-noe"], accessibility: { fontSize: "large" }, gameStats: { mystery: 3 } } },
+      { saved: { completedStages: [2], xp: 90, pearls: 4, playedCharacters: ["char-david"], gameStats: { mystery: 7, whoami: 2 } } }
+    );
+    assert.deepEqual(rec.saved.playedCharacters.sort(), ["char-david", "char-noe"]);
+    assert.equal(rec.saved.accessibility.fontSize, "large");
+    assert.equal(rec.saved.gameStats.mystery, 7);
+    assert.equal(rec.saved.gameStats.whoami, 2);
+
+    // 4. Quiz 66 livres : les options ne sont plus systématiquement en Option A
+    const booksModalSrc = fs.readFileSync(path.join(appRoot, "src", "components", "Bible66BooksModal.jsx"), "utf8");
+    assert.ok(booksModalSrc.includes("getShuffledBookQuizOptions"));
+    assert.equal(BIBLE_66_BOOKS.length, 66);
+
+    // 5. Arène Infinie : respecte la difficulté et génère des questions valides (options ou speakers)
+    const qDeb = generateArenaQuestion("debutant", 1);
+    const qAva = generateArenaQuestion("avance", 2);
+    assert.ok(qDeb && qDeb.consigne && Array.isArray(qDeb.options || qDeb.speakers));
+    assert.ok(qAva && qAva.consigne && Array.isArray(qAva.options || qAva.speakers));
+
+    // 6. PWA sw.js, Firestore rules durcies et en-têtes vercel.json
+    const swSrc = fs.readFileSync(path.join(appRoot, "public", "sw.js"), "utf8");
+    assert.equal(swSrc.includes("/icons/icon-192.png"), false, "Le chemin cassé /icons/icon-192.png ne doit plus exister");
+    assert.ok(swSrc.includes('"/icon-192.png"'));
+    assert.ok(swSrc.includes('url.pathname.startsWith("/api/")'));
+    assert.ok(swSrc.includes('url.pathname.startsWith("/admin")'));
+
+    const vercelCfg = JSON.parse(fs.readFileSync(path.join(repoRoot, "vercel.json"), "utf8"));
+    const allHeaderKeys = vercelCfg.headers.flatMap((h) => h.headers.map((x) => x.key));
+    assert.ok(allHeaderKeys.includes("Content-Security-Policy"));
+    assert.ok(allHeaderKeys.includes("Strict-Transport-Security"));
+    assert.ok(allHeaderKeys.includes("X-Frame-Options"));
+    assert.ok(allHeaderKeys.includes("X-Content-Type-Options"));
+    assert.ok(allHeaderKeys.includes("X-Robots-Tag"));
+
+    const rules = fs.readFileSync(path.join(repoRoot, "firestore.rules"), "utf8");
+    assert.ok(rules.includes("function isSuperAdmin()"));
+    assert.ok(rules.includes("email_verified"));
+    assert.ok(rules.includes("supporterUids"));
+    assert.ok(rules.includes("reporterUids"));
   } finally {
     if (prevLS === undefined) delete globalThis.localStorage;
     else globalThis.localStorage = prevLS;

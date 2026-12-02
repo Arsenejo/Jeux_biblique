@@ -3,7 +3,19 @@
  * Préserve la compatibilité avec churchGroup.js local en mode hors-ligne.
  */
 
-import { doc, getDoc, setDoc, collection, getDocs, query, limit, serverTimestamp } from "firebase/firestore";
+import {
+  doc,
+  getDoc,
+  setDoc,
+  updateDoc,
+  runTransaction,
+  increment,
+  collection,
+  getDocs,
+  query,
+  limit,
+  serverTimestamp
+} from "firebase/firestore";
 import { getFirebaseServices } from "./firebase.js";
 import { normalizeGroupCode, saveGroup, loadGroup } from "./churchGroup.js";
 
@@ -14,33 +26,52 @@ export const COLLECTIVE_CHALLENGES = [
   { id: "col-path-1", titre: "Terminer une époque biblique en équipe", icone: "🗺️", objectif: 10, unite: "étapes validées" }
 ];
 
-export async function createCloudChurchGroup({ nom = "Assemblée de la Grâce — Issia", ownerName = "Responsable", uid = null } = {}) {
+function generateRandomGroupCode() {
   const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
   let code = "";
   for (let i = 0; i < 6; i += 1) {
     code += alphabet[Math.floor(Math.random() * alphabet.length)];
   }
+  return code;
+}
+
+export async function createCloudChurchGroup({ nom = "Assemblée de la Grâce — Issia", ownerName = "Responsable", uid = null } = {}) {
+  const { db, auth } = getFirebaseServices();
+  const currentUid = auth?.currentUser?.uid || uid;
+
+  let code = generateRandomGroupCode();
+  if (db && currentUid) {
+    for (let attempt = 0; attempt < 4; attempt += 1) {
+      try {
+        const existing = await getDoc(doc(db, "groupes_eglise", code));
+        if (!existing.exists()) break;
+        code = generateRandomGroupCode();
+      } catch {
+        break;
+      }
+    }
+  }
+
   const cleanName = String(nom || "Groupe d'Église").trim().slice(0, 50) || "Groupe d'Église";
+  const cleanOwner = String(ownerName || "Responsable").trim().slice(0, 30) || "Responsable";
   const record = {
     code,
     nom: cleanName,
-    ownerUid: uid || "local",
-    ownerName: String(ownerName || "Responsable").slice(0, 30),
+    ownerUid: currentUid || "local",
+    ownerName: cleanOwner,
     createdAt: Date.now(),
-    members: [{ name: String(ownerName || "Responsable").slice(0, 30), role: "responsable", xp: 0, memorized: 0 }],
+    members: [{ name: cleanOwner, uid: currentUid || "local", role: "responsable", xp: 0, memorized: 0 }],
     challengeProgress: {
-      "col-read-jean": 1,
-      "col-memo-10": 1,
-      "col-games-100": 1,
-      "col-path-1": 1
+      "col-read-jean": 0,
+      "col-memo-10": 0,
+      "col-games-100": 0,
+      "col-path-1": 0
     },
     weekDone: {}
   };
 
   saveGroup(record);
 
-  const { db, auth } = getFirebaseServices();
-  const currentUid = auth?.currentUser?.uid || uid;
   if (db && currentUid) {
     try {
       await setDoc(doc(db, "groupes_eglise", code), {
@@ -62,37 +93,39 @@ export async function joinCloudChurchGroup({ code, memberName = "Pèlerin", memb
 
   const { db, auth } = getFirebaseServices();
   const currentUid = auth?.currentUser?.uid || null;
+  const cleanMemberName = String(memberName || "Pèlerin").trim().slice(0, 30) || "Pèlerin";
   let remoteGroup = null;
 
   if (db && currentUid) {
     try {
       const ref = doc(db, "groupes_eglise", clean);
-      const snap = await getDoc(ref);
-      if (snap.exists()) {
-        remoteGroup = snap.data();
-        const existingMembers = Array.isArray(remoteGroup.members) ? remoteGroup.members : [];
-        const cleanMemberName = String(memberName || "Pèlerin").slice(0, 30);
-        const already = existingMembers.some((m) => m.name === cleanMemberName);
+      remoteGroup = await runTransaction(db, async (tx) => {
+        const snap = await tx.get(ref);
+        if (!snap.exists()) return null;
+        const data = snap.data();
+        const existingMembers = Array.isArray(data.members) ? data.members : [];
+        const already = existingMembers.some((m) => (m.uid && m.uid === currentUid) || m.name === cleanMemberName);
         const updatedMembers = already
           ? existingMembers.map((m) =>
-              m.name === cleanMemberName
-                ? { ...m, xp: memberStats.xp || m.xp || 0, memorized: memberStats.memorized || m.memorized || 0 }
+              (m.uid && m.uid === currentUid) || m.name === cleanMemberName
+                ? { ...m, uid: currentUid, name: cleanMemberName, xp: memberStats.xp || m.xp || 0, memorized: memberStats.memorized || m.memorized || 0 }
                 : m
             )
-          : [...existingMembers, { name: cleanMemberName, role: "membre", xp: memberStats.xp || 0, memorized: memberStats.memorized || 0 }];
+          : [...existingMembers.slice(0, 49), { uid: currentUid, name: cleanMemberName, role: "membre", xp: memberStats.xp || 0, memorized: memberStats.memorized || 0 }];
 
-        remoteGroup = { ...remoteGroup, members: updatedMembers };
-        await setDoc(ref, { members: updatedMembers, updatedAt: serverTimestamp() }, { merge: true });
-      }
+        tx.update(ref, { members: updatedMembers, updatedAt: serverTimestamp() });
+        return { ...data, members: updatedMembers };
+      });
     } catch {}
   }
 
   const groupRecord = remoteGroup || {
     code: clean,
     nom: `Groupe ${clean}`,
+    ownerUid: currentUid || "local",
     createdAt: Date.now(),
-    members: [{ name: String(memberName || "Pèlerin").slice(0, 30), role: "membre", xp: memberStats.xp || 0, memorized: memberStats.memorized || 0 }],
-    challengeProgress: { "col-read-jean": 1, "col-memo-10": 1, "col-games-100": 1, "col-path-1": 1 },
+    members: [{ uid: currentUid || "local", name: cleanMemberName, role: "membre", xp: memberStats.xp || 0, memorized: memberStats.memorized || 0 }],
+    challengeProgress: { "col-read-jean": 0, "col-memo-10": 0, "col-games-100": 0, "col-path-1": 0 },
     weekDone: {}
   };
 
@@ -101,9 +134,15 @@ export async function joinCloudChurchGroup({ code, memberName = "Pèlerin", memb
 }
 
 export async function contributeCollectiveChallenge(challengeId, amount = 1) {
-  const current = loadGroup() || { code: "EEAG01", nom: "Assemblée de la Grâce", createdAt: Date.now(), weekDone: {}, challengeProgress: {} };
+  const current = loadGroup();
+  // Ne jamais écraser un groupe partagé par défaut si le joueur n'appartient à aucun groupe
+  if (!current || !current.code || current.code.length !== 6) {
+    return null;
+  }
+
+  const safeDelta = Math.min(5, Math.max(1, Number(amount) || 1));
   const prevProgress = current.challengeProgress && typeof current.challengeProgress === "object" ? current.challengeProgress : {};
-  const nextCount = Math.max(0, (Number(prevProgress[challengeId]) || 0) + Math.max(1, Number(amount) || 1));
+  const nextCount = Math.max(0, (Number(prevProgress[challengeId]) || 0) + safeDelta);
   const updated = {
     ...current,
     challengeProgress: {
@@ -114,13 +153,12 @@ export async function contributeCollectiveChallenge(challengeId, amount = 1) {
   saveGroup(updated);
 
   const { db, auth } = getFirebaseServices();
-  if (db && auth?.currentUser?.uid && updated.code?.length === 6) {
+  if (db && auth?.currentUser?.uid) {
     try {
-      await setDoc(
-        doc(db, "groupes_eglise", updated.code),
-        { code: updated.code, nom: updated.nom || `Groupe ${updated.code}`, challengeProgress: updated.challengeProgress, updatedAt: serverTimestamp() },
-        { merge: true }
-      );
+      await updateDoc(doc(db, "groupes_eglise", updated.code), {
+        [`challengeProgress.${challengeId}`]: increment(safeDelta),
+        updatedAt: serverTimestamp()
+      });
     } catch {}
   }
   return updated;
@@ -136,4 +174,3 @@ export async function fetchCloudGroupsOverview() {
     return [];
   }
 }
-

@@ -1,9 +1,26 @@
-const { processMail } = require("./mailCore.cjs");
+const {
+  processMail,
+  isAllowedOrigin,
+  extractClientIp,
+  MAX_BODY_BYTES
+} = require("./mailCore.cjs");
 
 module.exports = async function sendEmail(req, res) {
+  const origin = req.headers?.origin || "";
+  if (origin && isAllowedOrigin(origin)) {
+    res.setHeader("Access-Control-Allow-Origin", origin);
+    res.setHeader("Vary", "Origin");
+  }
+  res.setHeader("X-Content-Type-Options", "nosniff");
+  res.setHeader("Cache-Control", "no-store");
+
   if (req.method === "OPTIONS") {
+    if (origin && !isAllowedOrigin(origin)) {
+      res.status(403).json({ success: false, error: "Origine refusée." });
+      return;
+    }
     res.setHeader("Access-Control-Allow-Methods", "POST, OPTIONS");
-    res.setHeader("Access-Control-Allow-Headers", "content-type");
+    res.setHeader("Access-Control-Allow-Headers", "content-type, authorization");
     res.status(204).end();
     return;
   }
@@ -13,7 +30,16 @@ module.exports = async function sendEmail(req, res) {
     return;
   }
 
-  const ip = req.headers["x-forwarded-for"]?.split(",")[0]?.trim() || req.socket?.remoteAddress || "inconnu";
-  const result = await processMail(req.body || {}, process.env, ip);
+  const contentLen = Number(req.headers?.["content-length"] || 0);
+  if (contentLen > MAX_BODY_BYTES) {
+    res.status(413).json({ success: false, error: "Charge utile trop volumineuse." });
+    return;
+  }
+
+  const ip = extractClientIp(req);
+  const result = await processMail(req.body || {}, process.env, ip, req.headers || {});
+  if (result.status === 429) {
+    res.setHeader("Retry-After", "60");
+  }
   res.status(result.status).json(result.body);
 };
