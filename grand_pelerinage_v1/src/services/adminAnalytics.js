@@ -28,6 +28,11 @@ import {
 } from "firebase/auth";
 import { getFirebaseServices } from "./firebase.js";
 import { BIBLE_66_BOOKS } from "../data/bible66Books.js";
+import {
+  APP_IDENTITY_STORAGE_KEY,
+  DEFAULT_APP_IDENTITY,
+  sanitizeAppIdentity
+} from "./appIdentity.js";
 
 export const SUPER_ADMIN_EMAIL = "koffiayawin@gmail.com";
 
@@ -955,6 +960,7 @@ export function buildFullAdminBackupPayload(extraState = {}) {
     campaigns: loadChurchCampaigns(),
     customBibleContents: loadCustomBibleContents(),
     gamesConfig: loadGamesAdminConfig(),
+    appIdentity: loadAppIdentity(),
     blessingsConfig: loadBlessingsConfig(),
     dynamicBlacklist: loadDynamicBlacklist(),
     adminTeam: loadAdminTeam(),
@@ -1051,6 +1057,32 @@ export async function saveGamesAdminConfig(cfg = {}) {
   await recordAdminAuditLog({
     action: "Configuration Studio des Jeux",
     details: `vedette=${clean.featuredGameId}, multiplicateur=${clean.xpMultiplier}x`
+  });
+  return clean;
+}
+
+export function loadAppIdentity() {
+  const stored = readJsonStore(APP_IDENTITY_STORAGE_KEY, null);
+  return sanitizeAppIdentity({ ...DEFAULT_APP_IDENTITY, ...(stored || {}) });
+}
+
+export async function saveAppIdentity(raw = {}) {
+  const clean = sanitizeAppIdentity({
+    ...DEFAULT_APP_IDENTITY,
+    ...(raw || {}),
+    updatedAt: Date.now()
+  });
+  writeJsonStore(APP_IDENTITY_STORAGE_KEY, clean);
+
+  const { db, auth } = getFirebaseServices();
+  if (db && auth?.currentUser?.uid) {
+    try {
+      await setDoc(doc(db, "config_eglise", "identite"), { ...clean, serverUpdatedAt: serverTimestamp() }, { merge: true });
+    } catch {}
+  }
+  await recordAdminAuditLog({
+    action: "Identité & Informations Application",
+    details: `${clean.appName} — ${clean.churchName} (${clean.cityCountry})`
   });
   return clean;
 }
@@ -1224,6 +1256,7 @@ export async function hydrateAdminConfigsFromCloud(dbOverride = null) {
   const db = dbOverride || getFirebaseServices().db;
   const fallback = {
     gamesConfig: loadGamesAdminConfig(),
+    appIdentity: loadAppIdentity(),
     blessingsConfig: loadBlessingsConfig(),
     weeklySpiritualConfig: loadWeeklySpiritualConfig(),
     systemFlags: loadSystemFlags(),
@@ -1237,6 +1270,7 @@ export async function hydrateAdminConfigsFromCloud(dbOverride = null) {
 
   const [
     jeuxRes,
+    identiteRes,
     benedictionsRes,
     hebdoRes,
     systemeRes,
@@ -1246,6 +1280,7 @@ export async function hydrateAdminConfigsFromCloud(dbOverride = null) {
     annoncesRes
   ] = await Promise.allSettled([
     getDoc(doc(db, "config_eglise", "jeux")),
+    getDoc(doc(db, "config_eglise", "identite")),
     getDoc(doc(db, "config_eglise", "benedictions")),
     getDoc(doc(db, "config_eglise", "hebdo")),
     getDoc(doc(db, "config_eglise", "systeme")),
@@ -1264,6 +1299,11 @@ export async function hydrateAdminConfigsFromCloud(dbOverride = null) {
       ...d,
       enabledGames: { ...DEFAULT_GAMES_ADMIN_CONFIG.enabledGames, ...(d?.enabledGames || {}) }
     });
+    hydrated = true;
+  }
+
+  if (identiteRes.status === "fulfilled" && identiteRes.value?.exists?.()) {
+    writeJsonStore(APP_IDENTITY_STORAGE_KEY, sanitizeAppIdentity({ ...DEFAULT_APP_IDENTITY, ...identiteRes.value.data() }));
     hydrated = true;
   }
 
@@ -1324,6 +1364,7 @@ export async function hydrateAdminConfigsFromCloud(dbOverride = null) {
 
   return {
     gamesConfig: loadGamesAdminConfig(),
+    appIdentity: loadAppIdentity(),
     blessingsConfig: loadBlessingsConfig(),
     weeklySpiritualConfig: loadWeeklySpiritualConfig(),
     systemFlags: loadSystemFlags(),

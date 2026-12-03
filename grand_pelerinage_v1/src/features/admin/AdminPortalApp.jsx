@@ -5,6 +5,12 @@ import { getFirebaseServices } from "../../services/firebase.js";
 import { checkVapidPushReadiness } from "../../services/notificationsEngine.js";
 import { fetchCloudGroupsOverview } from "../../services/churchGroupCloud.js";
 import {
+  DEFAULT_APP_IDENTITY,
+  buildGoogleMapsEmbedUrl,
+  buildGoogleMapsDirectionsUrl,
+  compressLogoFileToDataUrl
+} from "../../services/appIdentity.js";
+import {
   loadAdminSession,
   verifyAdminCredentials,
   logoutAdminSession,
@@ -44,6 +50,8 @@ import {
   loadAdminAuditLogs,
   loadSystemFlags,
   saveSystemFlags,
+  loadAppIdentity,
+  saveAppIdentity,
   loadGamesAdminConfig,
   saveGamesAdminConfig,
   loadBlessingsConfig,
@@ -169,6 +177,8 @@ export default function AdminPortalApp({
   const [auditLogs, setAuditLogs] = useState(() => loadAdminAuditLogs());
 
   const [systemFlags, setSystemFlags] = useState(() => loadSystemFlags());
+  const [appIdentity, setAppIdentity] = useState(() => loadAppIdentity());
+  const [logoUploadBusy, setLogoUploadBusy] = useState(false);
 
   const [gamesConfig, setGamesConfig] = useState(() => loadGamesAdminConfig());
   const [gameContentType, setGameContentType] = useState("whoami");
@@ -313,6 +323,7 @@ export default function AdminPortalApp({
       setCmsItems(hydrated.customBibleContents || []);
       setBlacklistInput((hydrated.blacklist || []).join(", "));
       setSystemFlags(hydrated.systemFlags);
+      if (hydrated.appIdentity) setAppIdentity(hydrated.appIdentity);
       setGamesConfig(hydrated.gamesConfig);
       setBlessingsConfig(hydrated.blessingsConfig);
     }
@@ -961,6 +972,295 @@ export default function AdminPortalApp({
 
           {canView("system") && (
             <div style={{ display: "grid", gap: 14 }}>
+              <div className="card">
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8, marginBottom: 12 }}>
+                  <div>
+                    <h3 style={{ margin: 0 }}>🏛️ Identité de l'Application, Logo & Localisation (Map)</h3>
+                    <p className="muted" style={{ margin: "4px 0 0", fontSize: 12.5 }}>
+                      Ces informations sont synchronisées dans le cloud et visibles en direct par tous les utilisateurs (menu, page de présentation et fiche Église / Carte).
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    className="btn secondary small"
+                    onClick={() => setAppIdentity({ ...DEFAULT_APP_IDENTITY })}
+                  >
+                    Valeurs par défaut
+                  </button>
+                </div>
+
+                {/* Aperçu en direct du logo et de la carte d'identité */}
+                <div className="admin-identity-preview">
+                  <div className="admin-identity-logo-box">
+                    {appIdentity.logoUrl ? (
+                      <img src={appIdentity.logoUrl} alt={appIdentity.appName} className="admin-identity-logo-img" />
+                    ) : (
+                      <span style={{ fontSize: 22 }}>📖</span>
+                    )}
+                  </div>
+                  <div style={{ flex: 1, minWidth: 180 }}>
+                    <strong style={{ display: "block", fontSize: 15 }}>
+                      {appIdentity.appName} <span style={{ fontWeight: 500, opacity: 0.78 }}>{appIdentity.appSubtitle}</span>
+                    </strong>
+                    <div style={{ fontSize: 12.5, opacity: 0.85 }}>
+                      {appIdentity.churchOwnerLabel} <strong>{appIdentity.churchName}</strong> · 📍 {appIdentity.cityCountry}
+                    </div>
+                  </div>
+                  <a
+                    href={buildGoogleMapsDirectionsUrl(appIdentity)}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="btn secondary small"
+                  >
+                    🗺️ Tester le lien Map
+                  </a>
+                </div>
+
+                <div style={{ display: "grid", gap: 10, marginTop: 12 }}>
+                  <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 220px), 1fr))", gap: 10 }}>
+                    <label style={{ display: "grid", gap: 4, fontSize: 12.5, fontWeight: 700 }}>
+                      <span>Nom de l'application</span>
+                      <input
+                        className="v2-text-input"
+                        maxLength={60}
+                        value={appIdentity.appName || ""}
+                        onChange={(e) => setAppIdentity({ ...appIdentity, appName: e.target.value })}
+                        placeholder="Le Grand Pèlerinage"
+                      />
+                    </label>
+                    <label style={{ display: "grid", gap: 4, fontSize: 12.5, fontWeight: 700 }}>
+                      <span>Sous-titre de l'application</span>
+                      <input
+                        className="v2-text-input"
+                        maxLength={60}
+                        value={appIdentity.appSubtitle || ""}
+                        onChange={(e) => setAppIdentity({ ...appIdentity, appSubtitle: e.target.value })}
+                        placeholder="de la Bible"
+                      />
+                    </label>
+                  </div>
+
+                  {/* Logo : téléversement compressé ou URL HTTPS */}
+                  <div className="callout" style={{ display: "grid", gap: 8 }}>
+                    <strong style={{ fontSize: 13 }}>🖼️ Logo officiel (affiché dans le menu, l'accueil et la fiche Église)</strong>
+                    <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+                      <label className="btn secondary small" style={{ cursor: "pointer" }}>
+                        {logoUploadBusy ? "Compression…" : "📤 Importer un logo (PNG/JPG/WebP)"}
+                        <input
+                          type="file"
+                          accept="image/png,image/jpeg,image/webp"
+                          style={{ display: "none" }}
+                          disabled={logoUploadBusy}
+                          onChange={async (e) => {
+                            const file = e.target.files?.[0];
+                            e.target.value = "";
+                            if (!file) return;
+                            setLogoUploadBusy(true);
+                            try {
+                              const dataUrl = await compressLogoFileToDataUrl(file);
+                              setAppIdentity((prev) => ({ ...prev, logoUrl: dataUrl }));
+                              showMsg("🖼️ Logo importé et optimisé ! Clique sur Enregistrer pour publier.");
+                            } catch (err) {
+                              showMsg("⚠️ " + (err?.message || "Impossible d'importer ce logo."));
+                            } finally {
+                              setLogoUploadBusy(false);
+                            }
+                          }}
+                        />
+                      </label>
+                      {appIdentity.logoUrl && (
+                        <button
+                          type="button"
+                          className="btn secondary small"
+                          onClick={() => setAppIdentity((prev) => ({ ...prev, logoUrl: "" }))}
+                        >
+                          🗑️ Revenir à l'icône par défaut
+                        </button>
+                      )}
+                    </div>
+                    <input
+                      className="v2-text-input"
+                      placeholder="Ou coller une URL HTTPS d'image logo (ex. https://.../logo.png)"
+                      value={appIdentity.logoUrl?.startsWith("data:") ? "" : (appIdentity.logoUrl || "")}
+                      onChange={(e) => setAppIdentity({ ...appIdentity, logoUrl: e.target.value })}
+                    />
+                  </div>
+
+                  <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 220px), 1fr))", gap: 10 }}>
+                    <label style={{ display: "grid", gap: 4, fontSize: 12.5, fontWeight: 700 }}>
+                      <span>Mention (ex. Propriété de l')</span>
+                      <input
+                        className="v2-text-input"
+                        maxLength={40}
+                        value={appIdentity.churchOwnerLabel || ""}
+                        onChange={(e) => setAppIdentity({ ...appIdentity, churchOwnerLabel: e.target.value })}
+                      />
+                    </label>
+                    <label style={{ display: "grid", gap: 4, fontSize: 12.5, fontWeight: 700 }}>
+                      <span>Nom de l'Église / Organisation</span>
+                      <input
+                        className="v2-text-input"
+                        maxLength={100}
+                        value={appIdentity.churchName || ""}
+                        onChange={(e) => setAppIdentity({ ...appIdentity, churchName: e.target.value })}
+                      />
+                    </label>
+                  </div>
+
+                  <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 220px), 1fr))", gap: 10 }}>
+                    <label style={{ display: "grid", gap: 4, fontSize: 12.5, fontWeight: 700 }}>
+                      <span>📍 Ville & Pays (affiché dans le menu)</span>
+                      <input
+                        className="v2-text-input"
+                        maxLength={80}
+                        value={appIdentity.cityCountry || ""}
+                        onChange={(e) => setAppIdentity({ ...appIdentity, cityCountry: e.target.value })}
+                        placeholder="Issia · Côte d'Ivoire"
+                      />
+                    </label>
+                    <label style={{ display: "grid", gap: 4, fontSize: 12.5, fontWeight: 700 }}>
+                      <span>🏠 Adresse / Quartier / Repère</span>
+                      <input
+                        className="v2-text-input"
+                        maxLength={180}
+                        value={appIdentity.address || ""}
+                        onChange={(e) => setAppIdentity({ ...appIdentity, address: e.target.value })}
+                        placeholder="Quartier ..., Issia, Côte d'Ivoire"
+                      />
+                    </label>
+                  </div>
+
+                  <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 190px), 1fr))", gap: 10 }}>
+                    <label style={{ display: "grid", gap: 4, fontSize: 12.5, fontWeight: 700 }}>
+                      <span>🗺️ Lien Google Maps (Partage / Itinéraire)</span>
+                      <input
+                        className="v2-text-input"
+                        value={appIdentity.mapUrl || ""}
+                        onChange={(e) => setAppIdentity({ ...appIdentity, mapUrl: e.target.value })}
+                        placeholder="https://maps.app.goo.gl/..."
+                      />
+                    </label>
+                    <label style={{ display: "grid", gap: 4, fontSize: 12.5, fontWeight: 700 }}>
+                      <span>Latitude GPS (optionnel)</span>
+                      <input
+                        className="v2-text-input"
+                        value={appIdentity.latitude || ""}
+                        onChange={(e) => setAppIdentity({ ...appIdentity, latitude: e.target.value })}
+                        placeholder="ex. 6.4922"
+                      />
+                    </label>
+                    <label style={{ display: "grid", gap: 4, fontSize: 12.5, fontWeight: 700 }}>
+                      <span>Longitude GPS (optionnel)</span>
+                      <input
+                        className="v2-text-input"
+                        value={appIdentity.longitude || ""}
+                        onChange={(e) => setAppIdentity({ ...appIdentity, longitude: e.target.value })}
+                        placeholder="ex. -6.5856"
+                      />
+                    </label>
+                  </div>
+
+                  {buildGoogleMapsEmbedUrl(appIdentity) && (
+                    <div className="admin-map-preview-frame">
+                      <iframe
+                        title="Aperçu localisation Google Maps"
+                        src={buildGoogleMapsEmbedUrl(appIdentity)}
+                        loading="lazy"
+                        referrerPolicy="no-referrer-when-downgrade"
+                      />
+                    </div>
+                  )}
+
+                  <label style={{ display: "grid", gap: 4, fontSize: 12.5, fontWeight: 700 }}>
+                    <span>⏰ Horaires des cultes & réunions</span>
+                    <input
+                      className="v2-text-input"
+                      maxLength={220}
+                      value={appIdentity.serviceTimes || ""}
+                      onChange={(e) => setAppIdentity({ ...appIdentity, serviceTimes: e.target.value })}
+                      placeholder="Dimanche 08h30 (Culte) · Mercredi 18h30 (Étude biblique)"
+                    />
+                  </label>
+
+                  <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 190px), 1fr))", gap: 10 }}>
+                    <label style={{ display: "grid", gap: 4, fontSize: 12.5, fontWeight: 700 }}>
+                      <span>📞 Téléphone / WhatsApp Église</span>
+                      <input
+                        className="v2-text-input"
+                        maxLength={40}
+                        value={appIdentity.phone || ""}
+                        onChange={(e) => setAppIdentity({ ...appIdentity, phone: e.target.value })}
+                        placeholder="+225 ..."
+                      />
+                    </label>
+                    <label style={{ display: "grid", gap: 4, fontSize: 12.5, fontWeight: 700 }}>
+                      <span>✉️ E-mail de contact</span>
+                      <input
+                        type="email"
+                        className="v2-text-input"
+                        maxLength={120}
+                        value={appIdentity.email || ""}
+                        onChange={(e) => setAppIdentity({ ...appIdentity, email: e.target.value })}
+                        placeholder="contact@eglise.org"
+                      />
+                    </label>
+                    <label style={{ display: "grid", gap: 4, fontSize: 12.5, fontWeight: 700 }}>
+                      <span>🌐 Site web / Facebook / YouTube (HTTPS)</span>
+                      <input
+                        className="v2-text-input"
+                        value={appIdentity.websiteUrl || ""}
+                        onChange={(e) => setAppIdentity({ ...appIdentity, websiteUrl: e.target.value })}
+                        placeholder="https://..."
+                      />
+                    </label>
+                  </div>
+
+                  <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 220px), 1fr))", gap: 10 }}>
+                    <label style={{ display: "grid", gap: 4, fontSize: 12.5, fontWeight: 700 }}>
+                      <span>📖 Verset devise (menu & accueil)</span>
+                      <input
+                        className="v2-text-input"
+                        maxLength={200}
+                        value={appIdentity.mottoVerse || ""}
+                        onChange={(e) => setAppIdentity({ ...appIdentity, mottoVerse: e.target.value })}
+                      />
+                    </label>
+                    <label style={{ display: "grid", gap: 4, fontSize: 12.5, fontWeight: 700 }}>
+                      <span>Référence du verset devise</span>
+                      <input
+                        className="v2-text-input"
+                        maxLength={60}
+                        value={appIdentity.mottoRef || ""}
+                        onChange={(e) => setAppIdentity({ ...appIdentity, mottoRef: e.target.value })}
+                      />
+                    </label>
+                  </div>
+
+                  <label style={{ display: "grid", gap: 4, fontSize: 12.5, fontWeight: 700 }}>
+                    <span>📝 Présentation de l'église (affichée dans la fiche infos)</span>
+                    <textarea
+                      rows={2}
+                      className="v2-textarea"
+                      maxLength={280}
+                      value={appIdentity.aboutDescription || ""}
+                      onChange={(e) => setAppIdentity({ ...appIdentity, aboutDescription: e.target.value })}
+                    />
+                  </label>
+
+                  <button
+                    type="button"
+                    className="btn primary small"
+                    onClick={async () => {
+                      const savedId = await saveAppIdentity(appIdentity);
+                      setAppIdentity(savedId);
+                      showMsg("🏛️ Identité, logo et localisation publiés pour tous les utilisateurs !");
+                    }}
+                  >
+                    Enregistrer l'identité & la localisation (Map)
+                  </button>
+                </div>
+              </div>
+
               <div className="card">
                 <h3 style={{ marginTop: 0 }}>⚙️ Paramètres Système & Maintenance</h3>
                 <div style={{ display: "grid", gap: 10 }}>

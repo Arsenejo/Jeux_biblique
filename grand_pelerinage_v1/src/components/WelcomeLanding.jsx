@@ -2,8 +2,9 @@ import React from "react";
 import {
   BookOpen, Compass, Flame, Heart, Sparkles, ShieldCheck,
   LogIn, UserPlus, Download, Smartphone, Cloud, Sun, Moon,
-  ChevronRight, Leaf, Shield, CheckCircle2
+  ChevronRight, Leaf, Shield, CheckCircle2, MapPin
 } from "lucide-react";
+import { DEFAULT_APP_IDENTITY, buildGoogleMapsDirectionsUrl } from "../services/appIdentity";
 
 /**
  * Page d'accueil de présentation spirituelle et d'embarquement (Landing Gate)
@@ -11,6 +12,7 @@ import {
  * afin de synchroniser ses données dès le départ sans jamais rien perdre.
  */
 export default function WelcomeLanding({
+  appIdentity = DEFAULT_APP_IDENTITY,
   onLoginClick,
   onStartAsGuest,
   nightMode,
@@ -18,18 +20,26 @@ export default function WelcomeLanding({
   pwaInstallPrompt,
   onInstallPwa
 }) {
+  const brand = { ...DEFAULT_APP_IDENTITY, ...(appIdentity || {}) };
+  const mapDirectionsUrl = buildGoogleMapsDirectionsUrl(brand);
   return (
     <div className="welcome-landing-shell">
       {/* BARRE SUPÉRIEURE DE LA LANDING */}
       <header className="landing-topbar">
         <div className="brand">
           <div className="brand-mark">
-            <BookOpen size={22} />
-            <span>✦</span>
+            {brand.logoUrl ? (
+              <img src={brand.logoUrl} alt={brand.appName} className="brand-logo-img" />
+            ) : (
+              <>
+                <BookOpen size={22} />
+                <span>✦</span>
+              </>
+            )}
           </div>
           <div>
-            <strong>Le Grand Pèlerinage</strong>
-            <small>de la Bible · Louis Segond 1910</small>
+            <strong>{brand.appName || "Le Grand Pèlerinage"}</strong>
+            <small>{brand.appSubtitle || "de la Bible"} · Louis Segond 1910</small>
           </div>
         </div>
 
@@ -72,8 +82,8 @@ export default function WelcomeLanding({
           </h1>
 
           <div className="landing-verse-quote">
-            « Ta parole est une lampe à mes pieds, et une lumière sur mon sentier. »
-            <cite>— Psaume 119:105 (Louis Segond 1910)</cite>
+            « {brand.mottoVerse || "Ta parole est une lampe à mes pieds, et une lumière sur mon sentier."} »
+            <cite>— {brand.mottoRef || "Psaume 119:105"} (Louis Segond 1910)</cite>
           </div>
 
           <p className="landing-description">
@@ -212,17 +222,32 @@ export default function WelcomeLanding({
 
       <footer className="landing-footer">
         <div className="church-ownership-badge-landing">
-          <span className="church-cross-symbol">✝</span>
+          <span className="church-cross-symbol">
+            {brand.logoUrl ? <img src={brand.logoUrl} alt="" className="sidebar-church-logo-img" /> : "✝"}
+          </span>
           <div className="church-info-landing">
             <strong>Propriété & Paternité Spirituelle</strong>
             <p>
-              Ce jeu est la propriété exclusive de l'<b>Église Évangélique Assemblée de la Grâce</b>, sise à <b>Issia (Côte d'Ivoire)</b>.
+              Ce jeu est la propriété exclusive de l'<b>{brand.churchName || "Église Évangélique Assemblée de la Grâce"}</b>, sise à <b>{brand.cityCountry || "Issia (Côte d'Ivoire)"}</b>.
             </p>
-            <small>Œuvre chrétienne dédiée à l'édification de la foi et à l'enracinement dans la Parole de Dieu.</small>
+            <small>{brand.aboutDescription || "Œuvre chrétienne dédiée à l'édification de la foi et à l'enracinement dans la Parole de Dieu."}</small>
+            {mapDirectionsUrl && (
+              <div style={{ marginTop: 8 }}>
+                <a
+                  href={mapDirectionsUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="landing-map-link"
+                >
+                  <MapPin size={13} />
+                  <span>Voir la localisation sur Google Maps</span>
+                </a>
+              </div>
+            )}
           </div>
         </div>
 
-        <p className="landing-app-credits">✦ Le Grand Pèlerinage de la Bible · Application Web Progressive & Évangélique</p>
+        <p className="landing-app-credits">✦ {brand.appName || "Le Grand Pèlerinage"} {brand.appSubtitle || "de la Bible"} · Application Web Progressive & Évangélique</p>
         <p className="license">Basé sur la Sainte Bible selon la version Louis Segond 1910 (domaine public).</p>
       </footer>
     </div>

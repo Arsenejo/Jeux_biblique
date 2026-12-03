@@ -19,6 +19,7 @@ import { EXTENDED_BIBLE_CHAPTERS } from "./data/bibleGamesData";
 const AuthModal = lazy(() => import("./components/AuthModal").then((m) => ({ default: m.AuthModal })));
 const InviteShareModal = lazy(() => import("./components/InviteShareModal"));
 const BlessingShareModal = lazy(() => import("./components/BlessingShareModal"));
+const ChurchInfoModal = lazy(() => import("./components/ChurchInfoModal"));
 const InfiniteArenaModal = lazy(() => import("./components/InfiniteArenaModal").then((m) => ({ default: m.InfiniteArenaModal })));
 const Bible66BooksModal = lazy(() => import("./components/Bible66BooksModal").then((m) => ({ default: m.Bible66BooksModal })));
 const GamesHubView = lazy(() => import("./features/games/GamesHubView"));
@@ -90,6 +91,7 @@ import {
   loadLocalAnnouncements,
   isRouteAdmin,
   loadSystemFlags,
+  loadAppIdentity,
   loadWeeklySpiritualConfig,
   loadBlessingsConfig,
   loadGamesAdminConfig,
@@ -377,6 +379,8 @@ function App() {
   const [gamesAdminConfig, setGamesAdminConfig] = useState(() => loadGamesAdminConfig());
   const [blessingsAdminConfig, setBlessingsAdminConfig] = useState(() => loadBlessingsConfig());
   const [systemFlags, setSystemFlags] = useState(() => loadSystemFlags());
+  const [appIdentity, setAppIdentity] = useState(() => loadAppIdentity());
+  const [churchInfoModalOpen, setChurchInfoModalOpen] = useState(false);
   const [bibleChaptersReadCount, setBibleChaptersReadCount] = useState(0);
   const [swUpdateWaiting, setSwUpdateWaiting] = useState(null);
   const toastTimerRef = useRef(null);
@@ -403,8 +407,15 @@ function App() {
       setGamesAdminConfig(hydrated.gamesConfig);
       setBlessingsAdminConfig(hydrated.blessingsConfig);
       setSystemFlags(hydrated.systemFlags);
+      if (hydrated.appIdentity) setAppIdentity(hydrated.appIdentity);
     });
   }, []);
+
+  useEffect(() => {
+    if (typeof document !== "undefined" && appIdentity?.appName) {
+      document.title = `${appIdentity.appName}${appIdentity.appSubtitle ? " " + appIdentity.appSubtitle : ""} — ${appIdentity.churchName || "Église Évangélique Assemblée de la Grâce"}`;
+    }
+  }, [appIdentity]);
 
   const leitnerCards = useMemo(() => {
     const cards = saved.leitnerCards;
@@ -1227,7 +1238,13 @@ function App() {
   };
 
   const resetStageExercise = (stageOverride = null) => {
-    const targetStage = stageOverride || currentStage;
+    // Sécurité anti-SyntheticEvent : ignorer tout événement DOM transmis par erreur
+    const isStageObject =
+      stageOverride &&
+      typeof stageOverride === "object" &&
+      !("nativeEvent" in stageOverride) &&
+      ("id" in stageOverride || "tempsLimite" in stageOverride);
+    const targetStage = isStageObject ? stageOverride : currentStage;
     setPlacedWords([]);
     setSelectedQcmIndex(null);
     setSelectedCloze("");
@@ -1795,6 +1812,7 @@ function App() {
     return (
       <div className="landing-wrapper">
         <WelcomeLanding
+          appIdentity={appIdentity}
           onLoginClick={() => setAuthModalOpen(true)}
           onStartAsGuest={() => {
             try {
@@ -1855,13 +1873,18 @@ function App() {
       <aside className="sidebar">
         <div className="brand">
           <div className="brand-mark">
-            <BookOpen size={24} />
-            <span>✦</span>
+            {appIdentity?.logoUrl ? (
+              <img src={appIdentity.logoUrl} alt={appIdentity.appName} className="brand-logo-img" />
+            ) : (
+              <>
+                <BookOpen size={24} />
+                <span>✦</span>
+              </>
+            )}
           </div>
           <div>
-            <strong>Le Grand</strong>
-            <strong>Pèlerinage</strong>
-            <small>de la Bible</small>
+            <strong>{appIdentity?.appName || "Le Grand Pèlerinage"}</strong>
+            <small>{appIdentity?.appSubtitle || "de la Bible"}</small>
           </div>
         </div>
 
@@ -1898,8 +1921,8 @@ function App() {
 
         <div className="sidebar-bottom">
           <div className="side-verse">
-            « Ta parole est une lampe à mes pieds… »
-            <small>Psaume 119:105</small>
+            « {appIdentity?.mottoVerse || "Ta parole est une lampe à mes pieds…"} »
+            <small>{appIdentity?.mottoRef || "Psaume 119:105"}</small>
           </div>
           <div className="mini-progress">
             <div>
@@ -1925,15 +1948,27 @@ function App() {
             <span>Présentation du jeu</span>
           </button>
 
-          {/* MENTION OFFICIELLE DE PROPRIÉTÉ DANS LA SIDEBAR */}
-          <div className="sidebar-church-ownership">
-            <span className="church-cross-micro">✝</span>
-            <div>
-              <small>Propriété de l'</small>
-              <b>Église Évangélique Assemblée de la Grâce</b>
-              <span>Issia · Côte d'Ivoire</span>
+          {/* MENTION OFFICIELLE DE PROPRIÉTÉ & ACCÈS LOCALISATION MAP */}
+          <button
+            type="button"
+            className="sidebar-church-ownership"
+            onClick={() => setChurchInfoModalOpen(true)}
+            title="Voir les informations, horaires et localisation (Google Maps) de l'église"
+          >
+            <span className="church-cross-micro">
+              {appIdentity?.logoUrl ? (
+                <img src={appIdentity.logoUrl} alt="" className="sidebar-church-logo-img" />
+              ) : (
+                "✝"
+              )}
+            </span>
+            <div style={{ textAlign: "left" }}>
+              <small>{appIdentity?.churchOwnerLabel || "Propriété de l'"}</small>
+              <b>{appIdentity?.churchName || "Église Évangélique Assemblée de la Grâce"}</b>
+              <span>{appIdentity?.cityCountry || "Issia · Côte d'Ivoire"}</span>
+              <em className="sidebar-church-map-hint">📍 Carte &amp; Infos →</em>
             </div>
-          </div>
+          </button>
         </div>
       </aside>
 
@@ -1942,7 +1977,11 @@ function App() {
         {/* TOPBAR */}
         <header className="topbar">
           <div className="breadcrumb">
-            <span className="hide-mobile">Le Grand Pèlerinage</span>
+            {appIdentity?.appName && appIdentity.appName !== "Le Grand Pèlerinage" ? (
+              <span className="hide-mobile">{appIdentity.appName}</span>
+            ) : (
+              <span className="hide-mobile">Le Grand Pèlerinage</span>
+            )}
             <ChevronRight size={14} className="hide-mobile" />
             <b>{tab}</b>
           </div>
@@ -2787,7 +2826,10 @@ function App() {
               <div className="exercise-content">
                 <span className="eyebrow">ATELIER DU CŒUR</span>
                 <h1>{currentStage.titre}</h1>
-                <p>{currentStage.consigne}</p>
+                <div className="exercise-question-box" role="region" aria-label="Question de l'atelier">
+                  <span className="exercise-question-label">Question</span>
+                  <p className="exercise-question-text">{currentStage.consigne}</p>
+                </div>
 
                 {/* BADGES DE DIFFICULTÉ, CHRONO DYNAMIQUE ET DÉFI DE VIE */}
                 <div className="exercise-meta-bar">
@@ -3174,11 +3216,11 @@ function App() {
 
                 <div className="exercise-buttons">
                   {exerciseFeedback ? (
-                    <button className="secondary-button" onClick={resetStageExercise}>
+                    <button type="button" className="secondary-button" onClick={() => resetStageExercise()}>
                       <RotateCcw size={17} /> Recommencer
                     </button>
                   ) : (
-                    <button className="secondary-button" onClick={resetStageExercise}>
+                    <button type="button" className="secondary-button" onClick={() => resetStageExercise()}>
                       Effacer
                     </button>
                   )}
@@ -3840,6 +3882,14 @@ function App() {
                   <button
                     type="button"
                     className="secondary-button full"
+                    onClick={() => setChurchInfoModalOpen(true)}
+                  >
+                    <span>📍 Infos, Horaires &amp; Localisation (Map) de l'Église</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    className="secondary-button full"
                     onClick={() => setHasSeenLanding(false)}
                   >
                     <Sparkles size={15} />
@@ -4177,6 +4227,17 @@ function App() {
               handleAuthSuccess(u);
             }}
             notify={notify}
+          />
+        </Suspense>
+      )}
+
+      {/* MODAL D'INFOS & LOCALISATION GOOGLE MAPS DE L'ÉGLISE (lazy) */}
+      {churchInfoModalOpen && (
+        <Suspense fallback={null}>
+          <ChurchInfoModal
+            isOpen={churchInfoModalOpen}
+            onClose={() => setChurchInfoModalOpen(false)}
+            identity={appIdentity}
           />
         </Suspense>
       )}
