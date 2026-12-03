@@ -1,7 +1,6 @@
 const CACHE_NAME = "__BUILD_CACHE_NAME__";
 const PRECACHE_ASSETS = [
   "/",
-  "/index.html",
   "/manifest.webmanifest",
   "/favicon.svg",
   "/favicon.ico",
@@ -25,11 +24,14 @@ const BYPASS_HOSTS = [
   "chrome-extension"
 ];
 
-// 1. Installation : Pré-mise en cache des ressources critiques + bundles Vite injectés
+// 1. Installation : Pré-mise en cache résiliente des ressources critiques + bundles Vite injectés
 self.addEventListener("install", (event) => {
   self.skipWaiting();
   event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) => cache.addAll(PRECACHE_ASSETS)).catch(() => {})
+    caches
+      .open(CACHE_NAME)
+      .then((cache) => Promise.allSettled(PRECACHE_ASSETS.map((asset) => cache.add(asset).catch(() => {}))))
+      .catch(() => {})
   );
 });
 
@@ -81,20 +83,20 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
-  // Navigation HTML principale : Network-First avec repli sur /index.html (sans dupliquer les query strings)
+  // Navigation HTML principale : Network-First avec repli sur / (compatible cleanUrls Vercel)
   if (event.request.mode === "navigate") {
     event.respondWith(
       fetch(event.request)
         .then((response) => {
           if (response && response.status === 200) {
             const clone = response.clone();
-            caches.open(CACHE_NAME).then((cache) => cache.put("/index.html", clone));
+            caches.open(CACHE_NAME).then((cache) => cache.put("/", clone));
           }
           return response;
         })
         .catch(() =>
-          caches.match("/index.html").then(
-            (cached) => cached || caches.match("/") || new Response("Hors-ligne", { status: 503, statusText: "Offline" })
+          caches.match("/").then(
+            (cached) => cached || new Response("Hors-ligne", { status: 503, statusText: "Offline" })
           )
         )
     );
