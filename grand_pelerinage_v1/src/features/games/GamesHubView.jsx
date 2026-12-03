@@ -1,4 +1,4 @@
-import React, { useState, useMemo, lazy, Suspense } from "react";
+import React, { useState, useMemo, useEffect, lazy, Suspense } from "react";
 import {
   MYSTERY_VERSES_POOL,
   BIBLE_WHO_AM_I_CHARACTERS,
@@ -90,6 +90,9 @@ export default function GamesHubView({
   gamesAdminConfig = null,
   systemFlags = null,
   isGuest = false,
+  authResolved = true,
+  initialGameId = "hub",
+  onActiveGameChange = null,
   guestPolicy = DEFAULT_GUEST_POLICY,
   onRequireAuth = null,
   onGuestCounterChanged = null
@@ -100,6 +103,24 @@ export default function GamesHubView({
   const todayKey = getTodayDateKey();
   const dailyDoneToday = Boolean(dailyChallengeHistory?.[todayKey]);
   const gamesAdminCfg = useMemo(() => gamesAdminConfig || loadGamesAdminConfig(), [gamesAdminConfig]);
+
+  // Synchronise le jeu actif depuis l'URL (#jeux/<id>) uniquement après résolution Auth (anti-contournement invité)
+  useEffect(() => {
+    if (!authResolved) return;
+    if (!initialGameId || initialGameId === "hub") {
+      if (activeGame !== "hub") setActiveGame("hub");
+      return;
+    }
+    if (initialGameId === activeGame) return;
+    const enabled = gamesAdminCfg?.enabledGames?.[initialGameId] !== false;
+    const guestAllowed = canGuestPlayMiniGame(initialGameId, isGuest, guestPolicy).allowed;
+    if (enabled && guestAllowed) {
+      setActiveGame(initialGameId);
+    } else {
+      setActiveGame("hub");
+      onActiveGameChange?.("hub");
+    }
+  }, [authResolved, initialGameId, isGuest, guestPolicy, gamesAdminCfg]);
   const awardWithMultiplier = (payload) => {
     const mult = Number(gamesAdminCfg?.xpMultiplier) || 1;
     onReward?.({ ...payload, xp: Math.round((Number(payload?.xp) || 0) * mult) });
@@ -130,6 +151,7 @@ export default function GamesHubView({
       onGuestCounterChanged?.();
     }
     setActiveGame(gameId);
+    onActiveGameChange?.(gameId);
     if (gameId === "chrono") selectChronoLevel(chronoLevelIdx);
   };
 
@@ -459,7 +481,13 @@ export default function GamesHubView({
   return (
     <div className="card v2-game-stage fade-in">
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 10, marginBottom: 16 }}>
-        <button className="btn secondary small" onClick={() => setActiveGame("hub")}>
+        <button
+          className="btn secondary small"
+          onClick={() => {
+            setActiveGame("hub");
+            onActiveGameChange?.("hub");
+          }}
+        >
           ← Tous les jeux
         </button>
         <span className="badge">

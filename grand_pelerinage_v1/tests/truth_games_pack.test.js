@@ -37,6 +37,7 @@ import {
 
 import { canGuestPlayMiniGame, DEFAULT_GUEST_POLICY } from "../src/services/guestAccess.js";
 import { DEFAULT_GAMES_ADMIN_CONFIG } from "../src/services/adminAnalytics.js";
+import { parseRouteHash, buildRouteHash } from "../src/services/navigationState.js";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -214,5 +215,21 @@ test("Pack Vérité 4/4 — Soirée d'Église (Équipes, XSS, Podium), Mode Déc
     assert.ok(hubSrc.includes(`id: "${id}"`), `GamesHubView doit contenir ${id}`);
     assert.ok(adminSrc.includes(`id: "${id}"`), `AdminPortalApp doit piloter ${id}`);
   }
+});
+
+test("Navigation Persistante — Hash URL préserve l'onglet et le jeu actif à l'actualisation (F5)", () => {
+  assert.deepEqual(parseRouteHash("#parcours"), { tab: "Parcours", gameId: "hub" });
+  assert.deepEqual(parseRouteHash("#jeux"), { tab: "Jeux", gameId: "hub" });
+  assert.deepEqual(parseRouteHash("#jeux/berean"), { tab: "Jeux", gameId: "berean" });
+  assert.deepEqual(parseRouteHash("#jeux/churchquiz"), { tab: "Jeux", gameId: "churchquiz" });
+  assert.deepEqual(parseRouteHash("#fraternite"), { tab: "Fraternité", gameId: "hub" });
+  // Rejet propre des hashes invalides ou malveillants
+  assert.equal(parseRouteHash("#<script>"), null);
+  assert.deepEqual(parseRouteHash("#jeux/inexistant"), { tab: "Jeux", gameId: "hub" });
+
+  assert.equal(buildRouteHash({ tab: "Parcours" }), "#parcours");
+  assert.equal(buildRouteHash({ tab: "Jeux", gameId: "atlas" }), "#jeux/atlas");
+  assert.equal(buildRouteHash({ tab: "Exercice" }), "#parcours");
+  assert.equal(buildRouteHash({ tab: "Fraternité" }), "#fraternite");
 });
 

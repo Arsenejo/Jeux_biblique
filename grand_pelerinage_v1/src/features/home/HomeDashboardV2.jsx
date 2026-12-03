@@ -64,8 +64,13 @@ export default function HomeDashboardV2({
               </button>
             )}
             <button className="btn secondary" onClick={() => onNavigate?.("Jeux")}>
-              {!dailyChallengeEnabled || todayChallengeDone ? "🎮 Espace Jeux" : "☀️ Relever le Défi du Jour"}
+              🎮 17 Jeux Bibliques <span className="home-new-pill">8 Nouveaux</span>
             </button>
+            {dailyChallengeEnabled && !todayChallengeDone && (
+              <button className="btn secondary" onClick={() => onNavigate?.("Jeux")}>
+                ☀️ Défi du Jour
+              </button>
+            )}
           </div>
         </div>
       </div>

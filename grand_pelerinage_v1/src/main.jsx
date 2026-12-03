@@ -69,6 +69,12 @@ import {
   clearSharedSessionStorage,
   sanitizeGuestLocalStorageOnBoot
 } from "./services/sessionIsolation";
+import {
+  loadInitialRoute,
+  parseRouteHash,
+  syncRouteToBrowser,
+  clearSavedNavigationRoute
+} from "./services/navigationState";
 import { loadAccessibilityPrefs, saveAccessibilityPrefs, applyAccessibilityToDocument } from "./services/accessibilitySettings";
 import {
   loadNotificationPrefs,
@@ -156,7 +162,13 @@ function shuffleArray(arr) {
 }
 
 function App() {
-  const [tab, setTab] = useState("Accueil");
+  const initialRouteRef = useRef(null);
+  if (!initialRouteRef.current) {
+    initialRouteRef.current = loadInitialRoute();
+  }
+  const [tab, setTab] = useState(initialRouteRef.current.tab);
+  const [activeGameId, setActiveGameId] = useState(initialRouteRef.current.gameId);
+  const didSyncInitialRouteRef = useRef(false);
   const [user, setUser] = useState(null);
   const [authResolved, setAuthResolved] = useState(false);
   const [firebaseStatus, setFirebaseStatus] = useState("local");
@@ -207,8 +219,50 @@ function App() {
     }
   });
 
-  // Époque active et Sentier
-  const [selectedEpochId, setSelectedEpochId] = useState("racines");
+  // Époque active et Sentier (persistée en session pour survivre à F5)
+  const [selectedEpochId, setSelectedEpochId] = useState(() => {
+    try {
+      const stored = sessionStorage.getItem("pelerinage_selected_epoch_v1");
+      return stored && EPOCH_STAGES[stored] ? stored : "racines";
+    } catch {
+      return "racines";
+    }
+  });
+
+  useEffect(() => {
+    try {
+      sessionStorage.setItem("pelerinage_selected_epoch_v1", selectedEpochId);
+    } catch {}
+  }, [selectedEpochId]);
+
+  // Persistance de l'onglet & du jeu actif dans le hash URL + gestion Précédent/Suivant
+  useEffect(() => {
+    const effectiveGame = tab === "Jeux" ? activeGameId : "hub";
+    if (tab !== "Jeux" && activeGameId !== "hub") {
+      setActiveGameId("hub");
+    }
+    syncRouteToBrowser({
+      tab,
+      gameId: effectiveGame,
+      replace: !didSyncInitialRouteRef.current
+    });
+    didSyncInitialRouteRef.current = true;
+  }, [tab, activeGameId]);
+
+  useEffect(() => {
+    const handleHashOrPop = () => {
+      const parsed = parseRouteHash(window.location.hash);
+      if (!parsed) return;
+      setTab((prev) => (prev === parsed.tab ? prev : parsed.tab));
+      setActiveGameId(parsed.tab === "Jeux" ? parsed.gameId : "hub");
+    };
+    window.addEventListener("hashchange", handleHashOrPop);
+    window.addEventListener("popstate", handleHashOrPop);
+    return () => {
+      window.removeEventListener("hashchange", handleHashOrPop);
+      window.removeEventListener("popstate", handleHashOrPop);
+    };
+  }, []);
   const currentStages = useMemo(() => {
     return EPOCH_STAGES[selectedEpochId] || EPOCH_STAGES.racines;
   }, [selectedEpochId]);
@@ -725,7 +779,12 @@ function App() {
     setReflectionInput("");
     setNewPrayerText("");
     setGuestGateInfo(null);
+    setActiveGameId("hub");
     setTab("Accueil");
+    clearSavedNavigationRoute();
+    try {
+      sessionStorage.removeItem("pelerinage_selected_epoch_v1");
+    } catch {}
     profileHydratedRef.current = true;
     notify("Tu es déconnecté·e. Ta progression reste en sécurité sur ton compte 🌿");
   };
@@ -1819,6 +1878,9 @@ function App() {
             >
               <Icon size={19} />
               <span>{name}</span>
+              {name === "Jeux" && (
+                <span className="nav-count-badge" title="17 mini-jeux dont 8 nouveaux">17</span>
+              )}
             </button>
           ))}
           <button
@@ -2099,7 +2161,7 @@ function App() {
                 <span className="eyebrow">
                   <Sparkles size={14} /> TON RENDEZ-VOUS AVEC LA PAROLE
                 </span>
-                <h1>Bonjour, {profileName} ! ☀️</h1>
+                <h1>Bonjour, {displayProfileName} ! ☀️</h1>
                 <p>Un petit pas chaque jour pour nourrir l'âme et grandir dans l'amour de Dieu.</p>
                 <div className="hero-verse">
                   « Ta parole est une lampe à mes pieds, et une lumière sur mon sentier. »
@@ -3148,6 +3210,9 @@ function App() {
                 gamesAdminConfig={gamesAdminConfig}
                 systemFlags={systemFlags}
                 isGuest={isGuest}
+                authResolved={authResolved}
+                initialGameId={activeGameId}
+                onActiveGameChange={setActiveGameId}
                 guestPolicy={guestPolicy}
                 onRequireAuth={openGuestGate}
                 onGuestCounterChanged={() => setGuestCounterTick((t) => t + 1)}
