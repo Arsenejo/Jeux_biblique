@@ -179,9 +179,9 @@ export function canGuestPlayMiniGame(gameId, isGuest, policy = DEFAULT_GUEST_POL
       allowed: false,
       code: "game_locked",
       badge: "Jeu réservé aux membres",
-      title: "Débloque les 9 Mini-Jeux Bibliques",
+      title: "Débloque les 17 Mini-Jeux Bibliques",
       message:
-        "En mode découverte, tu peux essayer « Le Verset Mystère » et « Le Défi du Jour ». Crée ton compte gratuit en 1 clic pour accéder à Qui suis-je ?, Chronologie, Paires, Énigme du Trésor, Audio, Duels et Parcours des Personnages !"
+        "En mode découverte, tu peux essayer « Le Verset Mystère » et « Le Défi du Jour ». Crée ton compte gratuit en 1 clic pour accéder au Pack Vérité complet (Épreuve des Béréens, Bouclier de la Foi, Prophéties, Paraboles, Atlas, Grilles, Soirée d'Église) ainsi qu'à tous les autres jeux !"
     };
   }
 

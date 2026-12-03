@@ -7770,3 +7770,445 @@ body.night-mode .admin-topbar {
     flex-shrink: 0;
   }
 }
+
+
+/* ============================================================================
+   PACK COMPLET — 8 NOUVEAUX JEUX DE VÉRITÉ & DISCERNEMENT BIBLIQUE (V2.1)
+   ============================================================================ */
+.games-filter-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border, #e2e8f0);
+}
+
+.truth-game-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.truth-game-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.truth-quote-card {
+  background: linear-gradient(135deg, #f8fafc 0%, #eff6ff 100%);
+  border: 1px solid #cbd5e1;
+  border-left: 4px solid #159447;
+  border-radius: 14px;
+  padding: 18px 20px;
+}
+
+.truth-quote-card.is-prophecy {
+  background: linear-gradient(135deg, #fffbeb 0%, #fef3c7 100%);
+  border-color: #fde68a;
+  border-left-color: #d97706;
+}
+
+.truth-quote-card.is-shield {
+  background: linear-gradient(135deg, #eff6ff 0%, #e0f2fe 100%);
+  border-color: #bae6fd;
+  border-left-color: #0284c7;
+}
+
+.truth-quote-text {
+  font-family: Georgia, "Times New Roman", serif;
+  font-size: 17px;
+  line-height: 1.55;
+  margin: 0 0 12px;
+  color: var(--text, #0f172a);
+}
+
+.truth-verdict-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.truth-verdict-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  padding: 14px;
+  border-radius: 14px;
+  border: 1.5px solid var(--border, #cbd5e1);
+  background: var(--surface, #ffffff);
+  color: var(--text, #0f172a);
+  text-align: left;
+  cursor: pointer;
+  transition: transform 0.16s ease, border-color 0.16s ease, background 0.16s ease;
+}
+
+.truth-verdict-btn:hover:not(:disabled) {
+  transform: translateY(-2px);
+  border-color: #159447;
+}
+
+.truth-verdict-btn strong {
+  font-size: 14px;
+}
+
+.truth-verdict-btn span {
+  font-size: 12px;
+  color: var(--muted, #475569);
+  line-height: 1.4;
+}
+
+.truth-verdict-btn.is-correct,
+.option-btn.is-correct {
+  background: #ecfdf5 !important;
+  border-color: #159447 !important;
+  color: #065f46 !important;
+}
+
+.truth-verdict-btn.is-wrong,
+.option-btn.is-wrong {
+  background: #fef2f2 !important;
+  border-color: #dc2626 !important;
+  color: #991b1b !important;
+}
+
+.option-btn.is-selected {
+  border-color: #2563eb !important;
+  background: #eff6ff !important;
+  box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.18);
+}
+
+.truth-rich-option {
+  text-align: left;
+  padding: 12px 14px;
+  line-height: 1.45;
+}
+
+.truth-scripture-strip {
+  background: rgba(21, 148, 71, 0.08);
+  border-left: 3px solid #159447;
+  padding: 10px 14px;
+  border-radius: 10px;
+}
+
+.truth-warning-box {
+  background: #fff7ed;
+  border: 1px solid #fdba74;
+  border-left: 4px solid #ea580c;
+  color: #9a3412;
+  padding: 10px 12px;
+  border-radius: 10px;
+  font-size: 13px;
+  margin-bottom: 8px;
+}
+
+.truth-two-col-grid,
+.truth-parable-columns,
+.church-setup-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+/* ATLAS DU PÈLERIN (CARTE SVG + PINS ACCESSIBLES) */
+.atlas-map-stage {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 5 / 3;
+  min-height: 260px;
+  border-radius: 16px;
+  overflow: hidden;
+  border: 1.5px solid var(--border, #cbd5e1);
+  background: #e0f2fe;
+}
+
+.atlas-map-svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.atlas-pin-btn {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 5px 9px;
+  border-radius: 999px;
+  border: 1.5px solid #073763;
+  background: rgba(255, 255, 255, 0.94);
+  color: #073763;
+  font-size: 11.5px;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+  box-shadow: 0 4px 12px rgba(7, 55, 99, 0.18);
+  transition: transform 0.16s ease, background 0.16s ease;
+  z-index: 2;
+}
+
+.atlas-pin-btn:hover {
+  transform: translate(-50%, -56%) scale(1.05);
+  background: #fef3c7;
+  z-index: 4;
+}
+
+.atlas-pin-btn.is-solved {
+  background: #159447;
+  border-color: #0f6f34;
+  color: #ffffff;
+}
+
+.atlas-pin-btn.is-wrong {
+  background: #fee2e2;
+  border-color: #dc2626;
+  color: #991b1b;
+}
+
+/* GRILLES DES ÉCRITURES (MOTS MÊLÉS 9x9) */
+.wordgrid-layout {
+  display: grid;
+  grid-template-columns: minmax(260px, 420px) minmax(0, 1fr);
+  gap: 16px;
+  align-items: start;
+}
+
+.wordgrid-board {
+  display: grid;
+  gap: 4px;
+  padding: 8px;
+  border-radius: 14px;
+  background: #f1f5f9;
+  border: 1px solid #cbd5e1;
+  touch-action: manipulation;
+}
+
+.wordgrid-cell {
+  aspect-ratio: 1 / 1;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  background: #ffffff;
+  color: #0f172a;
+  font-weight: 800;
+  font-size: 14px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  user-select: none;
+  padding: 0;
+  transition: background 0.14s ease, transform 0.12s ease;
+}
+
+.wordgrid-cell:hover {
+  background: #e0f2fe;
+}
+
+.wordgrid-cell.is-start {
+  background: #2563eb;
+  border-color: #1d4ed8;
+  color: #ffffff;
+  transform: scale(1.06);
+}
+
+.wordgrid-cell.is-found {
+  background: #dcfce7;
+  border-color: #159447;
+  color: #065f46;
+}
+
+.wordgrid-cell.is-hint {
+  background: #fef08a;
+  border-color: #ca8a04;
+  color: #713f12;
+}
+
+.wordgrid-clue-item {
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--border, #e2e8f0);
+  background: var(--surface, #ffffff);
+}
+
+.wordgrid-clue-item.is-found {
+  background: #ecfdf5;
+  border-color: #86efac;
+}
+
+/* SOIRÉE D'ÉGLISE / QUIZ EN ÉQUIPES */
+.church-scoreboard-strip {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
+  gap: 8px;
+}
+
+.church-score-pill {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--surface, #ffffff);
+  border: 1px solid var(--border, #e2e8f0);
+  font-size: 13px;
+}
+
+.church-score-pill strong {
+  font-size: 18px;
+  color: var(--text, #0f172a);
+}
+
+.church-projector-card {
+  padding: 22px;
+  text-align: center;
+}
+
+.church-podium-list {
+  display: grid;
+  gap: 10px;
+  max-width: 520px;
+  margin: 0 auto;
+}
+
+.church-podium-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 16px;
+  border-radius: 12px;
+  background: var(--surface, #ffffff);
+  border: 1px solid var(--border, #e2e8f0);
+}
+
+/* MODE NUIT — PACK VÉRITÉ (8 NOUVEAUX JEUX) */
+body.night-mode .truth-quote-card {
+  background: linear-gradient(135deg, #0d2138 0%, #102a46 100%);
+  border-color: #214873;
+  border-left-color: #34d399;
+}
+
+body.night-mode .truth-quote-card.is-prophecy {
+  background: linear-gradient(135deg, #271f0e 0%, #1c2434 100%);
+  border-color: #78350f;
+  border-left-color: #f59e0b;
+}
+
+body.night-mode .truth-quote-card.is-shield {
+  background: linear-gradient(135deg, #0c2640 0%, #0f1e36 100%);
+  border-color: #1e4b7a;
+  border-left-color: #38bdf8;
+}
+
+body.night-mode .truth-quote-text {
+  color: #f1f5f9;
+}
+
+body.night-mode .truth-verdict-btn,
+body.night-mode .wordgrid-clue-item,
+body.night-mode .church-score-pill,
+body.night-mode .church-podium-row {
+  background: #0d2138;
+  border-color: #1f4269;
+  color: #e2e8f0;
+}
+
+body.night-mode .truth-verdict-btn.is-correct,
+body.night-mode .option-btn.is-correct,
+body.night-mode .wordgrid-clue-item.is-found {
+  background: rgba(16, 185, 129, 0.18) !important;
+  border-color: #34d399 !important;
+  color: #a7f3d0 !important;
+}
+
+body.night-mode .truth-verdict-btn.is-wrong,
+body.night-mode .option-btn.is-wrong {
+  background: rgba(239, 68, 68, 0.2) !important;
+  border-color: #f87171 !important;
+  color: #fecaca !important;
+}
+
+body.night-mode .option-btn.is-selected {
+  background: rgba(59, 130, 246, 0.22) !important;
+  border-color: #60a5fa !important;
+  color: #dbeafe !important;
+}
+
+body.night-mode .truth-scripture-strip {
+  background: rgba(52, 211, 153, 0.12);
+  border-left-color: #34d399;
+}
+
+body.night-mode .truth-warning-box {
+  background: rgba(234, 88, 12, 0.16);
+  border-color: #c2410c;
+  color: #fed7aa;
+}
+
+body.night-mode .atlas-map-stage {
+  background: #0a2038;
+  border-color: #1f4269;
+}
+
+body.night-mode .atlas-pin-btn {
+  background: rgba(13, 33, 56, 0.94);
+  border-color: #60a5fa;
+  color: #e2e8f0;
+}
+
+body.night-mode .atlas-pin-btn.is-solved {
+  background: #159447;
+  border-color: #34d399;
+  color: #ffffff;
+}
+
+body.night-mode .wordgrid-board {
+  background: #0a1b2e;
+  border-color: #1f4269;
+}
+
+body.night-mode .wordgrid-cell {
+  background: #102844;
+  border-color: #214873;
+  color: #e2e8f0;
+}
+
+body.night-mode .wordgrid-cell.is-found {
+  background: #0f3d28;
+  border-color: #34d399;
+  color: #a7f3d0;
+}
+
+body.night-mode .church-score-pill strong {
+  color: #f8fafc;
+}
+
+/* RESPONSIVE MOBILE (320px–768px) */
+@media (max-width: 780px) {
+  .truth-verdict-grid,
+  .truth-two-col-grid,
+  .truth-parable-columns,
+  .church-setup-grid,
+  .wordgrid-layout {
+    grid-template-columns: 1fr;
+  }
+
+  .atlas-map-stage {
+    aspect-ratio: 4 / 3;
+    min-height: 240px;
+  }
+
+  .atlas-pin-btn {
+    padding: 3px 6px;
+    font-size: 10px;
+  }
+
+  .wordgrid-cell {
+    font-size: 12px;
+    border-radius: 6px;
+  }
+}

@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from "react";
+import React, { useState, useMemo, lazy, Suspense } from "react";
 import {
   MYSTERY_VERSES_POOL,
   BIBLE_WHO_AM_I_CHARACTERS,
@@ -8,6 +8,11 @@ import {
   LISTEN_AND_RECOGNIZE_ITEMS,
   CHARACTER_JOURNEYS_DATA
 } from "../../data/bibleGamesData.js";
+
+const DiscernmentGamesView = lazy(() => import("./DiscernmentGamesView.jsx"));
+const ExplorationChurchGamesView = lazy(() => import("./ExplorationChurchGamesView.jsx"));
+const DISCERNMENT_GAME_IDS = new Set(["berean", "prophecy", "whosaid", "shield"]);
+const EXPLORATION_GAME_IDS = new Set(["parables", "atlas", "wordgrid", "churchquiz"]);
 import {
   MYSTERY_VERSE_MODES,
   buildMysteryVerseChallenge,
@@ -43,16 +48,32 @@ import {
   DEFAULT_GUEST_POLICY
 } from "../../services/guestAccess.js";
 
+const GAMES_CATEGORIES = [
+  { id: "all", label: "✨ Tous" },
+  { id: "discernement", label: "⚖️ Vérité & Discernement" },
+  { id: "pratique", label: "🛡️ Vie & Paraboles" },
+  { id: "exploration", label: "🗺️ Exploration & Mémoire" },
+  { id: "communaute", label: "🔥 Église & Duels" }
+];
+
 const GAMES_CATALOG = [
-  { id: "daily", titre: "Le Défi du Jour", icone: "☀️", badge: "Quotidien", resume: "5 questions variées renouvelées chaque jour pour toute l'église." },
-  { id: "mystery", titre: "Le Verset Mystère", icone: "✨", badge: "6 modes", resume: "Mots manquants, ordre, indices, référence, reconstruction et définition." },
-  { id: "whoami", titre: "Qui suis-je ?", icone: "🕵️", badge: `${BIBLE_WHO_AM_I_CHARACTERS.length} figures`, resume: "3 indices progressifs pour reconnaître les personnages bibliques." },
-  { id: "chrono", titre: "Chronologie Biblique", icone: "⏳", badge: `${BIBLE_CHRONOLOGY_LEVELS.length} séries`, resume: "Replace les grands événements bibliques dans l'ordre exact." },
-  { id: "pairs", titre: "Les Paires de la Parole", icone: "🔗", badge: `${WORD_PAIRS_CATEGORIES.length} thèmes`, resume: "Relie personnages, versets, paraboles, miracles et épîtres." },
-  { id: "treasure", titre: "L'Énigme du Trésor", icone: "🗝️", badge: `${TREASURE_RIDDLE_ADVENTURES.length} quêtes`, resume: "Enchaîne 3 énigmes pour recueillir les indices et ouvrir le coffre." },
-  { id: "listen", titre: "Écoute et Reconnais", icone: "🔊", badge: "Audio & Texte", resume: "Écoute un passage Louis Segond 1910 et identifie la référence." },
-  { id: "duel", titre: "Duel Biblique Asynchrone", icone: "🤝", badge: "Code 6 car.", resume: "Partage un code de 5 questions identiques avec un ami ou ta famille." },
-  { id: "characters", titre: "Parcours des Personnages", icone: "🧭", badge: `${CHARACTER_JOURNEYS_DATA.length} portraits`, resume: "Histoire, épreuves, versets clés et quiz sur 10 grandes figures." }
+  { id: "daily", category: "exploration", titre: "Le Défi du Jour", icone: "☀️", badge: "Quotidien", resume: "5 questions variées renouvelées chaque jour pour toute l'église." },
+  { id: "mystery", category: "exploration", titre: "Le Verset Mystère", icone: "✨", badge: "6 modes", resume: "Mots manquants, ordre, indices, référence, reconstruction et définition." },
+  { id: "berean", category: "discernement", isNew: true, titre: "L'Épreuve des Béréens", icone: "⚖️", badge: "15 tests", resume: "Vrai verset LSG 1910, dicton humain ou verset déformé ? Vérifie par les Écritures !" },
+  { id: "prophecy", category: "discernement", isNew: true, titre: "Prophétie & Accomplissement", icone: "🔭", badge: "12 ponts", resume: "Relie les prophéties de l'Ancien Testament à leur accomplissement en Christ." },
+  { id: "whosaid", category: "discernement", isNew: true, titre: "Paroles de Vérité", icone: "💬", badge: "14 citations", resume: "Qui a dit cela et dans quel contexte ? Repère aussi les paroles trompeuses." },
+  { id: "shield", category: "pratique", isNew: true, titre: "Le Bouclier de la Foi", icone: "🛡️", badge: "12 épreuves", resume: "Réponds aux situations concrètes de la vie par « Il est écrit » (LSG 1910)." },
+  { id: "parables", category: "pratique", isNew: true, titre: "L'Atelier des Paraboles", icone: "🌾", badge: "8 paraboles", resume: "Décode les symboles des paraboles de Jésus et la vérité du Royaume." },
+  { id: "atlas", category: "exploration", isNew: true, titre: "L'Atlas du Pèlerin", icone: "🗺️", badge: "3 cartes", resume: "Repère les grands lieux bibliques sur 3 cartes interactives hors-ligne." },
+  { id: "wordgrid", category: "exploration", isNew: true, titre: "Grilles des Écritures", icone: "🧩", badge: "6 grilles", resume: "Mots mêlés thématiques guidés par des versets à trous Louis Segond 1910." },
+  { id: "churchquiz", category: "communaute", isNew: true, titre: "Soirée d'Église (Équipes)", icone: "🔥", badge: "2–4 équipes", resume: "Mode animateur & projecteur pour groupes de jeunes, cellules et familles." },
+  { id: "whoami", category: "discernement", titre: "Qui suis-je ?", icone: "🕵️", badge: `${BIBLE_WHO_AM_I_CHARACTERS.length} figures`, resume: "3 indices progressifs pour reconnaître les personnages bibliques." },
+  { id: "chrono", category: "exploration", titre: "Chronologie Biblique", icone: "⏳", badge: `${BIBLE_CHRONOLOGY_LEVELS.length} séries`, resume: "Replace les grands événements bibliques dans l'ordre exact." },
+  { id: "pairs", category: "pratique", titre: "Les Paires de la Parole", icone: "🔗", badge: `${WORD_PAIRS_CATEGORIES.length} thèmes`, resume: "Relie personnages, versets, paraboles, miracles et épîtres." },
+  { id: "treasure", category: "exploration", titre: "L'Énigme du Trésor", icone: "🗝️", badge: `${TREASURE_RIDDLE_ADVENTURES.length} quêtes`, resume: "Enchaîne 3 énigmes pour recueillir les indices et ouvrir le coffre." },
+  { id: "listen", category: "exploration", titre: "Écoute et Reconnais", icone: "🔊", badge: "Audio & Texte", resume: "Écoute un passage Louis Segond 1910 et identifie la référence." },
+  { id: "duel", category: "communaute", titre: "Duel Biblique Asynchrone", icone: "🤝", badge: "Code 6 car.", resume: "Partage un code de 5 questions identiques avec un ami ou ta famille." },
+  { id: "characters", category: "pratique", titre: "Parcours des Personnages", icone: "🧭", badge: `${CHARACTER_JOURNEYS_DATA.length} portraits`, resume: "Histoire, épreuves, versets clés et quiz sur 10 grandes figures." }
 ];
 
 export default function GamesHubView({
@@ -74,6 +95,7 @@ export default function GamesHubView({
   onGuestCounterChanged = null
 }) {
   const [activeGame, setActiveGame] = useState("hub");
+  const [selectedCategory, setSelectedCategory] = useState("all");
   const [guestDailyCount, setGuestDailyCount] = useState(() => getGuestDailyGamesState().count);
   const todayKey = getTodayDateKey();
   const dailyDoneToday = Boolean(dailyChallengeHistory?.[todayKey]);
@@ -81,6 +103,19 @@ export default function GamesHubView({
   const awardWithMultiplier = (payload) => {
     const mult = Number(gamesAdminCfg?.xpMultiplier) || 1;
     onReward?.({ ...payload, xp: Math.round((Number(payload?.xp) || 0) * mult) });
+  };
+
+  const handleConsumeGuestRound = (gameId) => {
+    if (!isGuest || !guestPolicy?.enabled) return true;
+    const check = canGuestPlayMiniGame(gameId, isGuest, guestPolicy);
+    if (!check.allowed) {
+      onRequireAuth?.(check);
+      return false;
+    }
+    const next = recordGuestMiniGamePlay(gameId);
+    setGuestDailyCount(next.count);
+    onGuestCounterChanged?.();
+    return true;
   };
 
   const handleLaunchGame = (gameId) => {
@@ -317,18 +352,22 @@ export default function GamesHubView({
       })
       .sort((a, b) => (a.id === gamesAdminCfg?.featuredGameId ? -1 : b.id === gamesAdminCfg?.featuredGameId ? 1 : 0));
 
+    const filteredGames = selectedCategory === "all"
+      ? visibleGames
+      : visibleGames.filter((g) => g.category === selectedCategory);
+
     return (
       <div className="v2-games-hub fade-in">
         <div className="card v2-hero-banner">
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 14, flexWrap: "wrap" }}>
             <div>
               <span className="pill">
-                🎮 {visibleGames.length} Jeux Bibliques V2.0
+                🎮 {visibleGames.length} Jeux Bibliques V2.1
                 {gamesAdminCfg?.xpMultiplier > 1 ? ` · ⚡ Bonus ${gamesAdminCfg.xpMultiplier}x` : ""}
               </span>
               <h2 style={{ marginTop: 8, marginBottom: 6 }}>Espace Jeux Bibliques</h2>
               <p className="muted" style={{ margin: 0 }}>
-                Découvrir, comprendre, mémoriser, pratiquer et partager la Parole (Louis Segond 1910).
+                Découvrir, discerner, mémoriser, pratiquer et partager la Parole (Louis Segond 1910).
               </p>
             </div>
             <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
@@ -344,10 +383,29 @@ export default function GamesHubView({
               )}
             </div>
           </div>
+
+          <div className="games-filter-bar" role="group" aria-label="Filtrer les jeux par thème">
+            {GAMES_CATEGORIES.map((cat) => {
+              const count = cat.id === "all"
+                ? visibleGames.length
+                : visibleGames.filter((g) => g.category === cat.id).length;
+              return (
+                <button
+                  key={cat.id}
+                  type="button"
+                  aria-pressed={selectedCategory === cat.id}
+                  className={`btn small ${selectedCategory === cat.id ? "primary" : "secondary"}`}
+                  onClick={() => setSelectedCategory(cat.id)}
+                >
+                  {cat.label} ({count})
+                </button>
+              );
+            })}
+          </div>
         </div>
 
         <div className="v2-games-grid">
-          {visibleGames.map((g) => {
+          {filteredGames.map((g) => {
             const isFeatured = g.id === gamesAdminCfg?.featuredGameId;
             const isDiscoveryAllowed = !isGuest || !guestPolicy?.enabled || (guestPolicy.allowedMiniGameIds || []).includes(g.id);
             const maxDaily = Number(guestPolicy?.maxDailyMiniGames ?? 2);
@@ -365,6 +423,7 @@ export default function GamesHubView({
                   <span className="v2-game-emoji">{g.icone}</span>
                   <div style={{ display: "flex", gap: 6, flexWrap: "wrap", justifyContent: "flex-end" }}>
                     {isFeatured && <span className="badge" style={{ background: "#fef3c7", color: "#92400e" }}>⭐ En vedette</span>}
+                    {g.isNew && <span className="badge" style={{ background: "#dbeafe", color: "#1d4ed8" }}>✨ Nouveau</span>}
                     {!isDiscoveryAllowed ? (
                       <span className="guest-lock-pill">🔒 Compte gratuit</span>
                     ) : isGuest && guestPolicy?.enabled ? (
@@ -1141,6 +1200,31 @@ export default function GamesHubView({
             </div>
           )}
         </div>
+      )}
+      {/* PACK VÉRITÉ & DISCERNEMENT (JEUX 10 À 17 CHARGÉS À LA DEMANDE) */}
+      {DISCERNMENT_GAME_IDS.has(activeGame) && (
+        <Suspense fallback={<div className="callout">Chargement du jeu de discernement biblique…</div>}>
+          <DiscernmentGamesView
+            key={activeGame}
+            activeGame={activeGame}
+            onReward={awardWithMultiplier}
+            onAnchorVerse={onAnchorVerse}
+            onToast={onToast}
+            onConsumeGuestRound={handleConsumeGuestRound}
+          />
+        </Suspense>
+      )}
+      {EXPLORATION_GAME_IDS.has(activeGame) && (
+        <Suspense fallback={<div className="callout">Chargement de l'atelier biblique…</div>}>
+          <ExplorationChurchGamesView
+            key={activeGame}
+            activeGame={activeGame}
+            onReward={awardWithMultiplier}
+            onAnchorVerse={onAnchorVerse}
+            onToast={onToast}
+            onConsumeGuestRound={handleConsumeGuestRound}
+          />
+        </Suspense>
       )}
     </div>
   );

@@ -993,6 +993,14 @@ export const DEFAULT_GAMES_ADMIN_CONFIG = {
   enabledGames: {
     daily: true,
     mystery: true,
+    berean: true,
+    prophecy: true,
+    whosaid: true,
+    shield: true,
+    parables: true,
+    atlas: true,
+    wordgrid: true,
+    churchquiz: true,
     whoami: true,
     chrono: true,
     pairs: true,
@@ -1010,9 +1018,11 @@ export const DEFAULT_GAMES_ADMIN_CONFIG = {
 
 export function loadGamesAdminConfig() {
   const stored = readJsonStore(GAMES_ADMIN_CONFIG_KEY, {});
+  const rawMult = Number(stored?.xpMultiplier);
   return {
     ...DEFAULT_GAMES_ADMIN_CONFIG,
     ...(stored || {}),
+    xpMultiplier: [1, 1.5, 2].includes(rawMult) ? rawMult : DEFAULT_GAMES_ADMIN_CONFIG.xpMultiplier,
     enabledGames: {
       ...DEFAULT_GAMES_ADMIN_CONFIG.enabledGames,
       ...((stored && stored.enabledGames) || {})
@@ -1280,7 +1290,8 @@ export async function hydrateAdminConfigsFromCloud(dbOverride = null) {
   }
 
   if (moderationRes.status === "fulfilled" && moderationRes.value?.exists?.()) {
-    const words = moderationRes.value.data()?.blacklist;
+    const modData = moderationRes.value.data();
+    const words = modData?.forbiddenWords ?? modData?.blacklist;
     if (Array.isArray(words)) {
       writeJsonStore(DYNAMIC_BLACKLIST_KEY, words);
       hydrated = true;
