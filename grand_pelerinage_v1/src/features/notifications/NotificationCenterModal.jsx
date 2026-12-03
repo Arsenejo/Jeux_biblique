@@ -2,10 +2,22 @@ import React, { useState } from "react";
 import {
   NOTIFICATION_CATEGORIES,
   detectPushPlatformCapabilities,
-  requestWebPushPermissionAndSync,
-  checkVapidPushReadiness
+  requestWebPushPermissionAndSync
 } from "../../services/notificationsEngine.js";
 import { useAccessibleModal } from "../../hooks/useAccessibleModal.js";
+
+function formatPermissionLabel(permission) {
+  switch (permission) {
+    case "granted":
+      return "Autorisées";
+    case "denied":
+      return "Bloquées dans le navigateur";
+    case "unsupported":
+      return "Rappels intégrés à l'application";
+    default:
+      return "En attente de ton accord";
+  }
+}
 
 export default function NotificationCenterModal({
   open,
@@ -30,7 +42,6 @@ export default function NotificationCenterModal({
   const visibleItems = inbox.filter((n) => !n.archived);
   const unreadCount = visibleItems.filter((n) => !n.read).length;
   const caps = detectPushPlatformCapabilities();
-  const vapidStatus = checkVapidPushReadiness();
   const isPaused = Boolean(prefs?.pausedUntil && prefs.pausedUntil > Date.now());
 
   const handleEnablePush = async () => {
@@ -130,22 +141,20 @@ export default function NotificationCenterModal({
         {view === "settings" && (
           <div style={{ display: "grid", gap: 14, maxHeight: "60vh", overflowY: "auto" }}>
             <div className="callout">
-              <strong>Notifications Push navigateur & mobile (sur accord volontaire uniquement)</strong>
+              <strong>Notifications navigateur & mobile (sur accord volontaire uniquement)</strong>
               <p className="muted" style={{ margin: "6px 0 8px", fontSize: 13 }}>
-                État : <strong>{prefs?.pushEnabled ? "Activées" : "Désactivées"}</strong> · Permission navigateur : <code>{caps.permission}</code> · Fuseau : <code>{prefs?.timezone}</code>
+                État : <strong>{prefs?.pushEnabled ? "Activées" : "Désactivées"}</strong> · Autorisation : <strong>{formatPermissionLabel(caps.permission)}</strong> · Fuseau : <strong>{prefs?.timezone || "Africa/Abidjan"}</strong>
               </p>
-              {!vapidStatus.hasVapidKey && (
-                <p style={{ fontSize: 12, margin: "0 0 8px", color: "#92400e" }}>
-                  Note technique : les rappels intelligents dans l'application fonctionnent dès maintenant. Pour les Push distants quand le navigateur est fermé, ajoute `VITE_FIREBASE_VAPID_KEY` dans `.env` / Vercel.
-                </p>
-              )}
+              <p className="muted" style={{ fontSize: 12.5, margin: "0 0 10px" }}>
+                Reçois des rappels bienveillants pour tes versets, ton Défi du Jour et ton parcours, toujours dans le respect de tes horaires silencieux.
+              </p>
               {caps.isIOS && !caps.isStandalone && (
                 <p style={{ fontSize: 12, margin: "0 0 8px" }}>
-                  📱 Sur iPhone / iPad : touche <strong>Partager → Sur l'écran d'accueil</strong> pour activer les notifications PWA.
+                  📱 Sur iPhone / iPad : touche <strong>Partager → Sur l'écran d'accueil</strong> pour activer les notifications sur l'appareil.
                 </p>
               )}
               <button className="btn primary small" disabled={loadingPush} onClick={handleEnablePush}>
-                {loadingPush ? "Configuration..." : "🔔 Activer les notifications Push"}
+                {loadingPush ? "Activation en cours…" : prefs?.pushEnabled && caps.permission === "granted" ? "✓ Notifications activées (Tester)" : "🔔 Activer les notifications"}
               </button>
               {pushFeedback && <p style={{ marginTop: 8, marginBottom: 0, fontSize: 13 }}>{pushFeedback}</p>}
             </div>

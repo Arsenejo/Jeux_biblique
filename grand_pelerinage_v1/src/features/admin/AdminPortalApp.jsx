@@ -1042,6 +1042,18 @@ export default function AdminPortalApp({
                     </label>
                   </div>
 
+                  <hr style={{ border: "none", borderTop: "1px solid var(--line)", margin: "6px 0" }} />
+                  <strong style={{ fontSize: 14 }}>🔔 Push Distants Web (Clé publique VAPID Firebase)</strong>
+                  <p className="muted" style={{ margin: 0, fontSize: 12 }}>
+                    Clé publique générée dans Firebase Console → Paramètres du projet (`defi-jean`) → Cloud Messaging → Certificats Push Web. Visible uniquement ici côté administration.
+                  </p>
+                  <input
+                    className="v2-text-input"
+                    placeholder="Clé publique Web Push VAPID (optionnelle si VITE_FIREBASE_VAPID_KEY est déjà dans Vercel)"
+                    value={systemFlags.webPushVapidKey || ""}
+                    onChange={(e) => setSystemFlags({ ...systemFlags, webPushVapidKey: e.target.value })}
+                  />
+
                   <button
                     type="button"
                     className="btn primary small"

@@ -125,7 +125,7 @@ export default function InviteShareModal({
       setEmailStatus({
         type: "success",
         message: res.simulated
-          ? "Invitation préparée. Ajoute BREVO_API_KEY sur le serveur pour l'envoi réel."
+          ? "Ton invitation a bien été préparée ! Tu peux aussi la partager directement par lien ou WhatsApp 🌿"
           : `Invitation envoyée avec succès à ${emailTrim} ! 🌿`
       });
       notify("Invitation envoyée ! Que ce partage porte du fruit ✨");

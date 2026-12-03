@@ -296,8 +296,53 @@ export function detectPushPlatformCapabilities() {
   };
 }
 
+function resolvePublicVapidKey() {
+  const envKey =
+    typeof import.meta !== "undefined" ? String(import.meta.env?.VITE_FIREBASE_VAPID_KEY || "").trim() : "";
+  if (envKey.length > 20) return envKey;
+  try {
+    if (typeof localStorage !== "undefined") {
+      const raw = localStorage.getItem("pelerinage_admin_system_flags_v2");
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        const adminKey = String(parsed?.webPushVapidKey || "").trim();
+        if (adminKey.length > 20) return adminKey;
+      }
+    }
+  } catch {}
+  return "";
+}
+
 /**
- * Demande volontaire de permission Push + enregistrement éventuel FCM si VAPID_KEY configuré.
+ * Affiche une notification locale propre via le Service Worker (si permission accordée).
+ */
+export async function showLocalBrowserNotification(title, body, url = "/") {
+  try {
+    if (typeof window === "undefined" || !("Notification" in window) || window.Notification.permission !== "granted") {
+      return false;
+    }
+    if ("serviceWorker" in navigator) {
+      const reg = await navigator.serviceWorker.ready;
+      if (reg && typeof reg.showNotification === "function") {
+        await reg.showNotification(title, {
+          body,
+          icon: "/icon-192.png",
+          badge: "/favicon.svg",
+          tag: "grand-pelerinage-reminder",
+          data: { url }
+        });
+        return true;
+      }
+    }
+    new window.Notification(title, { body, icon: "/icon-192.png" });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Demande volontaire de permission Push + enregistrement éventuel FCM si la clé publique Web Push est configurée.
  * Ne jamais appeler automatiquement au premier chargement de la page.
  */
 export async function requestWebPushPermissionAndSync(uid, prefs) {
@@ -307,18 +352,17 @@ export async function requestWebPushPermissionAndSync(uid, prefs) {
       ok: false,
       reason: caps.isIOS && !caps.isStandalone
         ? "Sur iPhone/iPad, installe d'abord l'application sur l'écran d'accueil via Partager → Sur l'écran d'accueil."
-        : "Les notifications navigateur ne sont pas prises en charge sur cet appareil."
+        : "Les notifications navigateur ne sont pas prises en charge sur cet appareil. Tes rappels restent visibles dans la boîte de réception."
     };
   }
 
   const permission = await window.Notification.requestPermission();
   if (permission !== "granted") {
-    return { ok: false, reason: "Autorisation refusée dans les réglages du navigateur." };
+    return { ok: false, reason: "Autorisation refusée dans les réglages du navigateur. Tu pourras la réactiver à tout moment." };
   }
 
   let fcmToken = null;
-  const vapidKey =
-    typeof import.meta !== "undefined" ? import.meta.env?.VITE_FIREBASE_VAPID_KEY || "" : "";
+  const vapidKey = resolvePublicVapidKey();
 
   if (vapidKey && caps.supported) {
     try {
@@ -355,12 +399,16 @@ export async function requestWebPushPermissionAndSync(uid, prefs) {
     } catch {}
   }
 
+  // Notification de confirmation immédiate et douce
+  await showLocalBrowserNotification(
+    "🕊️ Rappels activés — Le Grand Pèlerinage",
+    "Que la paix de Dieu t'accompagne ! Tes rappels respecteront tes horaires silencieux."
+  );
+
   return {
     ok: true,
     fcmConfigured: Boolean(fcmToken),
-    message: fcmToken
-      ? "Notifications Push activées et synchronisées avec Firebase Cloud Messaging."
-      : "Préférences enregistrées localement et en Cloud. Note : la clé publique VITE_FIREBASE_VAPID_KEY serveur reste à configurer pour les envois Push distants lorsque l'app est fermée."
+    message: "Notifications activées ! Tes rappels bienveillants respecteront tes horaires choisis et ta plage silencieuse 🕊️"
   };
 }
 
@@ -388,7 +436,7 @@ export async function fetchFirestoreNotifications(uid) {
 }
 
 export function checkVapidPushReadiness() {
-  const vapidKey = typeof import.meta !== "undefined" ? import.meta.env?.VITE_FIREBASE_VAPID_KEY || "" : "";
+  const vapidKey = resolvePublicVapidKey();
   return {
     hasProjectId: Boolean(firebaseConfig.projectId),
     hasVapidKey: Boolean(vapidKey && vapidKey.length > 20)

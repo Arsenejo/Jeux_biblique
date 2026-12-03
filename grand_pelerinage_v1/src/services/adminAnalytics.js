@@ -904,7 +904,8 @@ const DEFAULT_SYSTEM_FLAGS = {
   guestMaxDailyMiniGames: 2,
   guestMaxCarnetNotes: 1,
   guestMaxLeitnerVerses: 2,
-  guestMaxBlessingDownloads: 1
+  guestMaxBlessingDownloads: 1,
+  webPushVapidKey: ""
 };
 
 export function loadSystemFlags() {
@@ -930,6 +931,7 @@ export async function saveSystemFlags(flags = {}) {
     guestMaxCarnetNotes: clampGuestQuota(flags.guestMaxCarnetNotes, 0, 10, DEFAULT_SYSTEM_FLAGS.guestMaxCarnetNotes),
     guestMaxLeitnerVerses: clampGuestQuota(flags.guestMaxLeitnerVerses, 0, 10, DEFAULT_SYSTEM_FLAGS.guestMaxLeitnerVerses),
     guestMaxBlessingDownloads: clampGuestQuota(flags.guestMaxBlessingDownloads, 0, 5, DEFAULT_SYSTEM_FLAGS.guestMaxBlessingDownloads),
+    webPushVapidKey: String(flags.webPushVapidKey || "").trim().replace(/[^A-Za-z0-9_-]/g, "").slice(0, 180),
     updatedAt: Date.now()
   };
   writeJsonStore(SYSTEM_FLAGS_KEY, clean);

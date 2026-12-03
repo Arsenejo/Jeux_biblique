@@ -366,8 +366,8 @@ async function processMail(body, env = {}, ip = "local", headers = null) {
     const rawMsg = String(errorData.message || "").toLowerCase();
     const isAuthKeyError = response.status === 401 || rawMsg.includes("key not found") || rawMsg.includes("unauthorized");
     const friendlyError = isAuthKeyError
-      ? "Le service d'e-mail Brevo doit être reconnecté côté serveur (clé API Brevo à renouveler sur Vercel)."
-      : errorData.message || "Le service de courriel a refusé l'envoi.";
+      ? "L'envoi par e-mail est momentanément indisponible. Réessaie un peu plus tard."
+      : "Le service de courriel n'a pas pu livrer le message pour le moment.";
     if (body.kind === "welcome") {
       return {
         status: 200,

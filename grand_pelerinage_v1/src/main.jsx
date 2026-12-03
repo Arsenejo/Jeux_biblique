@@ -720,11 +720,11 @@ function App() {
         versesCount: leitnerCards.length
       });
       if (res.simulated) {
-        notify("Bilan préparé. Ajoute BREVO_API_KEY sur le serveur pour l'envoi réel.");
+        notify("Ton bilan spirituel a bien été préparé 🌿");
       } else if (res.success) {
-        notify("Ton bilan spirituel a été envoyé avec succès par e-mail via Brevo 🕊️");
+        notify("Ton bilan spirituel a été envoyé avec succès dans ta boîte e-mail 🕊️");
       } else {
-        notify("Échec de l'envoi Brevo : " + (res.error || "erreur"));
+        notify(res.error || "L'envoi par e-mail est momentanément indisponible. Réessaie un peu plus tard.");
       }
     } catch (e) {
       notify("Erreur courriel : " + e.message);

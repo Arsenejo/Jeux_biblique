@@ -188,3 +188,23 @@ test("Mode Découverte Invité — Câblage complet dans main.jsx, Jeux, Communa
   const adminSrc = fs.readFileSync(path.join(appRoot, "src", "features", "admin", "AdminPortalApp.jsx"), "utf8");
   assert.ok(adminSrc.includes("guestMaxFreeStages") && adminSrc.includes("guestMaxDailyMiniGames"), "/admin doit permettre d'ajuster les quotas invités");
 });
+
+test("Qualité UX Joueur — Zéro jargon technique développeur dans les écrans joueurs", () => {
+  const playerFiles = [
+    path.join(appRoot, "src", "main.jsx"),
+    path.join(appRoot, "src", "features", "notifications", "NotificationCenterModal.jsx"),
+    path.join(appRoot, "src", "components", "InviteShareModal.jsx"),
+    path.join(appRoot, "src", "components", "AuthModal.jsx"),
+    path.join(appRoot, "src", "components", "GuestUpgradeModal.jsx")
+  ];
+  const forbidden = ["Note technique", "VITE_FIREBASE_VAPID_KEY", "BREVO_API_KEY", "`.env`", "dans Vercel"];
+  for (const filePath of playerFiles) {
+    const src = fs.readFileSync(filePath, "utf8");
+    for (const term of forbidden) {
+      assert.equal(src.includes(term), false, `Terme technique « ${term} » interdit dans ${path.basename(filePath)}`);
+    }
+  }
+  const notifEngineSrc = fs.readFileSync(path.join(appRoot, "src", "services", "notificationsEngine.js"), "utf8");
+  assert.equal(notifEngineSrc.includes("Note : la clé publique VITE_FIREBASE_VAPID_KEY"), false);
+  assert.ok(notifEngineSrc.includes("showLocalBrowserNotification"));
+});
