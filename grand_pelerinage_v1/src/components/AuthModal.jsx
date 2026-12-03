@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import {
   X, Mail, Lock, User, ArrowRight, Sparkles, CheckCircle2,
   AlertCircle, RefreshCw, Eye, EyeOff, ShieldCheck
@@ -18,16 +18,22 @@ import { useAccessibleModal } from "../hooks/useAccessibleModal.js";
  * Connexion officielle Google (sélecteur de compte réel) & Email avec unicité stricte des comptes et pseudonymes.
  * Mention officielle de paternité de l'Église Évangélique Assemblée de la Grâce (Issia, Côte d'Ivoire).
  */
-export function AuthModal({ isOpen, onClose, onAuthSuccess, onPlayAsGuest, notify }) {
+export function AuthModal({ isOpen, onClose, onAuthSuccess, onPlayAsGuest, notify, initialError = "" }) {
   const [mode, setMode] = useState("login"); // "login" | "register" | "forgot"
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [displayName, setDisplayName] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
-  const [error, setError] = useState("");
+  const [error, setError] = useState(initialError || "");
   const [successMsg, setSuccessMsg] = useState("");
   const modalRef = useAccessibleModal(Boolean(isOpen), onClose);
+
+  useEffect(() => {
+    if (initialError) {
+      setError(initialError);
+    }
+  }, [initialError]);
 
   if (!isOpen) return null;
 

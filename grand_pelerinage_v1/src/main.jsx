@@ -254,6 +254,7 @@ function App() {
 
   // Authentification multi-appareils (Modal & Compte)
   const [authModalOpen, setAuthModalOpen] = useState(false);
+  const [authRedirectError, setAuthRedirectError] = useState("");
   const [sendingBrevoEmail, setSendingBrevoEmail] = useState(false);
 
   // Bible et Carnet
@@ -539,6 +540,12 @@ function App() {
         profileHydratedRef.current = true;
         const notes = getLocalCarnetNotes("local");
         setCarnetNotes(notes);
+      }
+    }, (redirectErrMsg) => {
+      if (redirectErrMsg) {
+        setAuthRedirectError(redirectErrMsg);
+        setAuthModalOpen(true);
+        notify("La connexion Google a été bloquée par le navigateur (cookies tiers). Voir les conseils affichés.");
       }
     }).then((fn) => { unsubAuth = fn; });
 
@@ -1571,7 +1578,11 @@ function App() {
           <Suspense fallback={null}>
             <AuthModal
               isOpen={authModalOpen}
-              onClose={() => setAuthModalOpen(false)}
+              initialError={authRedirectError}
+              onClose={() => {
+                setAuthModalOpen(false);
+                setAuthRedirectError("");
+              }}
               onPlayAsGuest={() => {
                 try {
                   localStorage.setItem("pelerinage_welcomed", "true");
@@ -3861,8 +3872,15 @@ function App() {
         <Suspense fallback={null}>
           <AuthModal
             isOpen={authModalOpen}
-            onClose={() => setAuthModalOpen(false)}
-            onAuthSuccess={handleAuthSuccess}
+            initialError={authRedirectError}
+            onClose={() => {
+              setAuthModalOpen(false);
+              setAuthRedirectError("");
+            }}
+            onAuthSuccess={(u) => {
+              setAuthRedirectError("");
+              handleAuthSuccess(u);
+            }}
             notify={notify}
           />
         </Suspense>

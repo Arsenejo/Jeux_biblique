@@ -65,10 +65,16 @@ self.addEventListener("fetch", (event) => {
 
   const url = new URL(event.request.url);
 
+  // Ne JAMAIS intercepter les requêtes cross-origin (Firebase, Google Auth, Google Fonts, extensions)
+  if (url.origin !== self.location.origin) {
+    return;
+  }
+
   if (
     BYPASS_HOSTS.some((h) => url.hostname.includes(h)) ||
     url.pathname.startsWith("/api/") ||
     url.pathname.startsWith("/admin") ||
+    url.pathname.startsWith("/__/") ||
     url.pathname === "/sw.js" ||
     url.pathname === "/manifest.webmanifest"
   ) {

@@ -135,9 +135,13 @@ test("Sécurité & Unicité: Aucune simulation factice de session lors d'erreur 
 
   const firebaseSrc = fs.readFileSync(path.join(rootDir, "src", "services", "firebase.js"), "utf8");
   assert.ok(firebaseSrc.includes("signInWithRedirect") && firebaseSrc.includes("getRedirectResult"), "firebase.js doit gérer signInWithRedirect et getRedirectResult");
+  assert.ok(firebaseSrc.includes("GOOGLE_REDIRECT_PENDING_KEY") && firebaseSrc.includes("onRedirectIssue"), "firebase.js doit détecter un retour Google vidé par le blocage cookies tiers");
+  assert.ok(!firebaseSrc.includes("await finalizeGoogleUserProfile(user)"), "finalizeGoogleUserProfile ne doit pas bloquer le retour de loginWithGoogle");
 
   const swSrc = fs.readFileSync(path.join(rootDir, "public", "sw.js"), "utf8");
   assert.ok(swSrc.includes("fonts.gstatic.com") && swSrc.includes("fonts.googleapis.com"), "sw.js doit contourner Google Fonts pour éviter tout 503 Offline");
+  assert.ok(swSrc.includes("url.origin !== self.location.origin"), "sw.js ne doit jamais intercepter les requêtes cross-origin");
+  assert.ok(swSrc.includes('url.pathname.startsWith("/__/")'), "sw.js ne doit jamais intercepter /__/auth/*");
 
   const vercelCfg = JSON.parse(fs.readFileSync(path.join(rootDir, "vercel.json"), "utf8"));
   const rootVercelCfg = JSON.parse(fs.readFileSync(path.join(rootDir, "..", "vercel.json"), "utf8"));
@@ -150,6 +154,8 @@ test("Sécurité & Unicité: Aucune simulation factice de session lors d'erreur 
     assert.equal(xfo?.value, "SAMEORIGIN");
     assert.ok(csp?.value.includes("https://accounts.google.com"));
     assert.ok(csp?.value.includes("https://fonts.gstatic.com"));
+    assert.ok(cfg.rewrites.some((r) => r.source === "/__/auth/:path*" && r.destination === "https://defi-jean.firebaseapp.com/__/auth/:path*"));
+    assert.ok(cfg.headers.some((h) => h.source === "/__/auth/(.*)"));
   }
 });
 

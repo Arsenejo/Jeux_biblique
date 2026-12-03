@@ -126,10 +126,20 @@ export async function setFirestoreOffline() {
   } catch {}
 }
 
+const GOOGLE_REDIRECT_PENDING_KEY = "pelerin_google_redirect_pending";
+
+export function isSameOriginAuthDomain() {
+  try {
+    return typeof window !== "undefined" && window.location?.hostname === firebaseConfig.authDomain;
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Initialise l'authentification réelle du pèlerin (ZÉRO session simulée)
  */
-export async function initPelerinAuth(onUserReady) {
+export async function initPelerinAuth(onUserReady, onRedirectIssue = null) {
   // Nettoyage de toute ancienne trace de fausse session simulée
   try {
     localStorage.removeItem("pelerin_active_account");
@@ -141,8 +151,17 @@ export async function initPelerinAuth(onUserReady) {
     return () => {};
   }
 
+  let wasRedirectPending = false;
   try {
-    // Finaliser automatiquement un retour de redirection Google (Brave Shields / mobile Safari / WebView)
+    const pendingTs = Number(sessionStorage.getItem(GOOGLE_REDIRECT_PENDING_KEY) || "0");
+    if (pendingTs > 0 && Date.now() - pendingTs < 5 * 60 * 1000) {
+      wasRedirectPending = true;
+    }
+    sessionStorage.removeItem(GOOGLE_REDIRECT_PENDING_KEY);
+  } catch {}
+
+  try {
+    // Finaliser automatiquement un retour de redirection Google et détecter un blocage cookies tiers (Brave Shields / Safari)
     getRedirectResult(auth)
       .then((redirectRes) => {
         if (redirectRes?.user) {
@@ -150,9 +169,20 @@ export async function initPelerinAuth(onUserReady) {
             localStorage.setItem("pelerinage_welcomed", "true");
           } catch {}
           finalizeGoogleUserProfile(redirectRes.user).catch(() => {});
+          onUserReady(redirectRes.user, "cloud");
+        } else if (wasRedirectPending && !auth.currentUser && typeof onRedirectIssue === "function") {
+          console.warn("[Pèlerinage Auth] Retour Google sans session : stockage/cookies tiers bloqué par le navigateur.");
+          onRedirectIssue(
+            "Ton navigateur (ex. Brave Shields ou blocage des cookies tiers) a empêché de finaliser la connexion après le choix du compte Google. Désactive le bouclier sur ce site (icône lion en haut à droite) puis clique sur « Continuer avec Google », ou connecte-toi par e-mail et mot de passe."
+          );
         }
       })
-      .catch(() => {});
+      .catch((err) => {
+        console.warn("[Pèlerinage Auth] Erreur getRedirectResult:", err?.code || err?.message);
+        if (typeof onRedirectIssue === "function") {
+          onRedirectIssue(translateAuthError(err));
+        }
+      });
 
     const unsub = onAuthStateChanged(auth, async (user) => {
       if (user && !user.isAnonymous) {
@@ -388,9 +418,16 @@ export async function loginWithGoogle({ preferRedirect = false } = {}) {
 
   if (preferRedirect) {
     try {
+      try {
+        sessionStorage.setItem(GOOGLE_REDIRECT_PENDING_KEY, String(Date.now()));
+      } catch {}
       await signInWithRedirect(auth, provider);
       return { success: true, redirected: true };
     } catch (err) {
+      try {
+        sessionStorage.removeItem(GOOGLE_REDIRECT_PENDING_KEY);
+      } catch {}
+      console.warn("[Pèlerinage Auth] Google redirect error:", err?.code || err?.message);
       const wrapped = new Error(translateAuthError(err));
       wrapped.isTranslated = true;
       wrapped.code = err?.code;
@@ -401,17 +438,22 @@ export async function loginWithGoogle({ preferRedirect = false } = {}) {
   try {
     const result = await signInWithPopup(auth, provider);
     const user = result.user;
-    // Synchronisation profil non bloquante : une erreur secondaire ne doit jamais annuler la connexion Google réussie
-    await finalizeGoogleUserProfile(user);
+    // Synchronisation profil en arrière-plan : ne jamais bloquer la connexion Google si Firestore est lent ou filtré
+    finalizeGoogleUserProfile(user).catch(() => {});
     return { success: true, user };
   } catch (err) {
     const code = String(err?.code || "").toLowerCase();
+    console.warn("[Pèlerinage Auth] Google popup error:", err?.code || err?.message);
+    // Ne basculer automatiquement en redirection que si authDomain est first-party (évite le piège du blocage cookies tiers sur Brave/Safari)
     const shouldFallbackRedirect =
-      code.includes("popup-blocked") ||
-      code.includes("operation-not-supported-in-this-environment") ||
-      code.includes("internal-error");
+      isSameOriginAuthDomain() &&
+      (code.includes("popup-blocked") ||
+        code.includes("operation-not-supported-in-this-environment"));
     if (shouldFallbackRedirect && typeof window !== "undefined") {
       try {
+        try {
+          sessionStorage.setItem(GOOGLE_REDIRECT_PENDING_KEY, String(Date.now()));
+        } catch {}
         await signInWithRedirect(auth, provider);
         return { success: true, redirected: true };
       } catch {}
