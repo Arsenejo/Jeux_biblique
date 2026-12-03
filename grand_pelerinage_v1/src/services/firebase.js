@@ -40,11 +40,11 @@ import { clampScore } from "./progression.js";
 const FIRST_PARTY_AUTH_HOSTS = new Set(["jeux-eeag.vercel.app"]);
 
 export function resolveFirebaseAuthDomain() {
-  const envDomain = typeof import.meta !== "undefined" ? import.meta.env?.VITE_FIREBASE_AUTH_DOMAIN : "";
-  if (envDomain) return envDomain;
   if (typeof window !== "undefined" && FIRST_PARTY_AUTH_HOSTS.has(window.location?.hostname)) {
     return window.location.hostname;
   }
+  const envDomain = typeof import.meta !== "undefined" ? import.meta.env?.VITE_FIREBASE_AUTH_DOMAIN : "";
+  if (envDomain) return envDomain;
   return "defi-jean.firebaseapp.com";
 }
 
