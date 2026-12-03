@@ -507,16 +507,23 @@ function App() {
       setFirebaseStatus(status);
 
       if (currentUser) {
+        const fallbackDisplayName = (currentUser.displayName || "").trim();
         try {
           const cloudData = await loadPelerinProfile(currentUser.uid);
           if (cloudData) {
-            if (cloudData.profileName) setProfileName(cloudData.profileName);
+            if (cloudData.profileName && cloudData.profileName !== "Ami pèlerin") {
+              setProfileName(cloudData.profileName);
+            } else if (fallbackDisplayName.length >= 2) {
+              setProfileName(fallbackDisplayName);
+            }
             if (cloudData.saved) {
               setSaved((prev) => migratePelerinProfileV2(reconcilePelerinData({ saved: prev }, { saved: cloudData.saved }).saved));
               if (typeof cloudData.saved.lampes === "number") {
                 setLampes(cloudData.saved.lampes);
               }
             }
+          } else if (fallbackDisplayName.length >= 2) {
+            setProfileName(fallbackDisplayName);
           }
         } finally {
           profileHydratedRef.current = true;
@@ -638,6 +645,10 @@ function App() {
     setHasSeenLanding(true);
     if (authenticatedUser && authenticatedUser.uid !== user?.uid) {
       setUser(authenticatedUser);
+    }
+    const gName = (authenticatedUser?.displayName || "").trim();
+    if (gName.length >= 2 && (!profileName || profileName === "Ami pèlerin")) {
+      setProfileName(gName);
     }
   };
 

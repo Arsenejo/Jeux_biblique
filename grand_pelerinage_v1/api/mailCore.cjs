@@ -362,6 +362,17 @@ async function processMail(body, env = {}, ip = "local", headers = null) {
 
   if (!response.ok) {
     const errorData = await response.json().catch(() => ({}));
+    console.warn("[mailCore] Brevo API refusal:", response.status, errorData.code || "");
+    if (body.kind === "welcome") {
+      return {
+        status: 200,
+        body: {
+          success: false,
+          deferred: true,
+          error: errorData.message || "Courriel de bienvenue différé (vérifier la configuration Brevo / IP autorisées)."
+        }
+      };
+    }
     return {
       status: 502,
       body: { success: false, error: errorData.message || "Le service de courriel a refusé l'envoi." }
