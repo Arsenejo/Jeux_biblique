@@ -7075,6 +7075,236 @@ body.night-mode .achievement-icon {
   background: rgba(10, 25, 43, 0.9);
 }
 
+/* ============================================================================
+   MODE DÉCOUVERTE INVITÉ — BANDEAU & MODALE D'INCITATION DOUCE
+   ============================================================================ */
+
+.guest-discovery-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 18px;
+  background: linear-gradient(90deg, #eff8ff 0%, #ecfbf2 100%);
+  border-bottom: 1px solid #cce6db;
+  font-size: 13px;
+  color: #133956;
+  flex-wrap: wrap;
+}
+
+.guest-discovery-info {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.guest-discovery-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: #0b5a9c;
+  color: #ffffff;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+}
+
+.guest-discovery-cta {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 14px;
+  border-radius: 999px;
+  border: none;
+  background: linear-gradient(135deg, #159447, #0e7a3a);
+  color: #ffffff;
+  font-size: 12.5px;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+  box-shadow: 0 3px 10px rgba(21, 148, 71, 0.22);
+  transition: transform 0.15s ease, box-shadow 0.15s ease;
+}
+
+.guest-discovery-cta:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 5px 14px rgba(21, 148, 71, 0.3);
+}
+
+body.night-mode .guest-discovery-banner {
+  background: linear-gradient(90deg, rgba(14, 41, 70, 0.96) 0%, rgba(12, 48, 38, 0.96) 100%);
+  border-bottom-color: rgba(110, 231, 183, 0.22);
+  color: #e2eef8;
+}
+
+body.night-mode .guest-discovery-tag {
+  background: #1d6fb8;
+}
+
+.guest-lock-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(245, 158, 11, 0.16);
+  color: #9a5200;
+  border: 1px solid rgba(245, 158, 11, 0.35);
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+body.night-mode .guest-lock-pill {
+  background: rgba(245, 158, 11, 0.22);
+  color: #fde68a;
+  border-color: rgba(251, 191, 36, 0.38);
+}
+
+.guest-upgrade-modal {
+  max-width: 470px;
+  width: min(100%, 470px);
+  padding: 24px 22px;
+}
+
+.guest-upgrade-head {
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 14px;
+}
+
+.guest-upgrade-icon {
+  width: 50px;
+  height: 50px;
+  border-radius: 16px;
+  display: grid;
+  place-items: center;
+  background: linear-gradient(135deg, #e8f4ff, #e6f9ee);
+  color: #0b5a9c;
+  border: 1px solid #cce2f5;
+}
+
+.guest-upgrade-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: #fff4e0;
+  color: #9a5200;
+  font-size: 11.5px;
+  font-weight: 800;
+}
+
+.guest-upgrade-head h2 {
+  margin: 2px 0 0;
+  font-size: 20px;
+  line-height: 1.25;
+  color: var(--text);
+}
+
+.guest-upgrade-head p {
+  margin: 0;
+  font-size: 13.5px;
+  line-height: 1.5;
+  color: var(--muted);
+}
+
+.guest-upgrade-preserve {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: #ecfdf5;
+  border: 1px solid #a7f3d0;
+  color: #065f46;
+  font-size: 12.5px;
+  margin-bottom: 14px;
+}
+
+.guest-upgrade-preserve > svg {
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+
+.guest-upgrade-preserve b {
+  display: block;
+  margin-bottom: 2px;
+}
+
+.guest-upgrade-perks {
+  list-style: none;
+  margin: 0 0 16px;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+}
+
+.guest-upgrade-perks li {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--text);
+  line-height: 1.35;
+}
+
+.guest-upgrade-perks li svg {
+  flex-shrink: 0;
+  color: #159447;
+  margin-top: 2px;
+}
+
+.guest-upgrade-actions {
+  display: grid;
+  gap: 8px;
+}
+
+.guest-upgrade-foot {
+  margin: 12px 0 0;
+  text-align: center;
+  font-size: 11.5px;
+  color: var(--muted);
+}
+
+body.night-mode .guest-upgrade-icon {
+  background: rgba(29, 111, 184, 0.22);
+  color: #7dd3fc;
+  border-color: rgba(125, 211, 252, 0.3);
+}
+
+body.night-mode .guest-upgrade-pill {
+  background: rgba(245, 158, 11, 0.22);
+  color: #fde68a;
+}
+
+body.night-mode .guest-upgrade-preserve {
+  background: rgba(6, 78, 59, 0.5);
+  border-color: rgba(16, 185, 129, 0.4);
+  color: #a7f3d0;
+}
+
+@media (max-width: 640px) {
+  .guest-discovery-banner {
+    padding: 8px 12px;
+    gap: 8px;
+    font-size: 12px;
+  }
+  .guest-discovery-cta {
+    width: 100%;
+    justify-content: center;
+  }
+}
+
 .v2-setting-row {
   flex-wrap: wrap;
 }

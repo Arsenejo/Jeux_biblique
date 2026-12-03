@@ -8,6 +8,12 @@ import {
 } from "lucide-react";
 import { loadBlessingsConfig, DEFAULT_BLESSING_CARDS, DEFAULT_BLESSING_THEMES } from "../services/adminAnalytics.js";
 import { useAccessibleModal } from "../hooks/useAccessibleModal.js";
+import {
+  canGuestUseFeature,
+  getGuestBlessingDownloadsCount,
+  recordGuestBlessingDownload,
+  DEFAULT_GUEST_POLICY
+} from "../services/guestAccess.js";
 
 const CURATED_BLESSINGS = DEFAULT_BLESSING_CARDS;
 const THEMES = DEFAULT_BLESSING_THEMES;
@@ -17,7 +23,10 @@ export default function BlessingShareModal({
   onClose,
   profileName = "Ami pèlerin",
   leagueName = "Airain",
-  notify = () => {}
+  notify = () => {},
+  isGuest = false,
+  guestPolicy = DEFAULT_GUEST_POLICY,
+  onRequireAuth = null
 }) {
   const initialCfgRef = useRef(null);
   if (!initialCfgRef.current) {
@@ -214,8 +223,21 @@ export default function BlessingShareModal({
 
   if (!isOpen) return null;
 
+  const ensureGuestBlessingQuota = () => {
+    const check = canGuestUseFeature("blessing_card_download", isGuest, { downloadsCount: getGuestBlessingDownloadsCount() }, guestPolicy);
+    if (!check.allowed) {
+      onRequireAuth?.(check);
+      return false;
+    }
+    if (isGuest && guestPolicy?.enabled) {
+      recordGuestBlessingDownload();
+    }
+    return true;
+  };
+
   // Téléchargement HD en PNG
   const handleDownload = () => {
+    if (!ensureGuestBlessingQuota()) return;
     const canvas = canvasRef.current;
     if (!canvas) return;
     setRendering(true);
@@ -237,6 +259,7 @@ export default function BlessingShareModal({
 
   // Partage WhatsApp avec message formaté
   const handleWhatsAppShare = () => {
+    if (!ensureGuestBlessingQuota()) return;
     const shareTargetUrl = blessingsCfg.shareUrl || "https://jeux-eeag.vercel.app";
     const text = `🕊️ *Bénédiction de la Parole de Dieu*\n\n« ${selectedBlessing.texte} »\n— *${selectedBlessing.ref}* (Louis Segond 1910)\n\n_${personalDedication}_\n\nOffert par *${profileName}* avec amour.\nDécouvre le Grand Pèlerinage de la Bible : ${shareTargetUrl}`;
     const url = `https://api.whatsapp.com/send?text=${encodeURIComponent(text)}`;
@@ -245,6 +268,7 @@ export default function BlessingShareModal({
 
   // Partage natif mobile avec fichier image si supporté
   const handleNativeShare = async () => {
+    if (!ensureGuestBlessingQuota()) return;
     const shareTargetUrl = blessingsCfg.shareUrl || "https://jeux-eeag.vercel.app";
     const canvas = canvasRef.current;
     if (!canvas) return;
@@ -343,11 +367,19 @@ export default function BlessingShareModal({
               <Palette size={14} /> Ambiance visuelle :
             </label>
             <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
-              {themesList.map((t) => (
+              {themesList.map((t, tIdx) => {
+                const themeGate = canGuestUseFeature("blessing_theme", isGuest, { themeIndex: tIdx }, guestPolicy);
+                return (
                 <button
                   key={t.id}
                   type="button"
-                  onClick={() => setThemeId(t.id)}
+                  onClick={() => {
+                    if (!themeGate.allowed) {
+                      onRequireAuth?.(themeGate);
+                      return;
+                    }
+                    setThemeId(t.id);
+                  }}
                   style={{
                     flex: "1 1 110px",
                     padding: "7px 8px",
@@ -358,12 +390,14 @@ export default function BlessingShareModal({
                     color: "#fff",
                     fontSize: "11px",
                     fontWeight: "600",
-                    cursor: "pointer"
+                    cursor: "pointer",
+                    opacity: themeGate.allowed ? 1 : 0.72
                   }}
                 >
-                  {t.nom}
+                  {themeGate.allowed ? t.nom : `🔒 ${t.nom}`}
                 </button>
-              ))}
+                );
+              })}
             </div>
           </div>
 

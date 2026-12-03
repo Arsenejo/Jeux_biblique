@@ -5,6 +5,7 @@ import {
   joinCloudChurchGroup,
   contributeCollectiveChallenge
 } from "../../services/churchGroupCloud.js";
+import { canGuestUseFeature, DEFAULT_GUEST_POLICY } from "../../services/guestAccess.js";
 
 const LEADERBOARD_MODES = [
   { id: "general", label: "🏆 Général (XP)" },
@@ -24,7 +25,10 @@ export default function CommunityGroupsV2({
   churchGroup,
   leaderboard = [],
   onGroupUpdated,
-  onToast
+  onToast,
+  isGuest = false,
+  guestPolicy = DEFAULT_GUEST_POLICY,
+  onRequireAuth = null
 }) {
   const [groupNameInput, setGroupNameInput] = useState("Assemblée de la Grâce — Issia");
   const [joinCodeInput, setJoinCodeInput] = useState("");
@@ -32,7 +36,17 @@ export default function CommunityGroupsV2({
   const [busy, setBusy] = useState(false);
   const lastContributeAtRef = useRef({});
 
+  const ensureCommunityMember = () => {
+    const check = canGuestUseFeature("community_group", isGuest, {}, guestPolicy);
+    if (!check.allowed) {
+      onRequireAuth?.(check);
+      return false;
+    }
+    return true;
+  };
+
   const handleCreate = async () => {
+    if (!ensureCommunityMember()) return;
     setBusy(true);
     try {
       const created = await createCloudChurchGroup({
@@ -48,6 +62,7 @@ export default function CommunityGroupsV2({
   };
 
   const handleJoin = async () => {
+    if (!ensureCommunityMember()) return;
     setBusy(true);
     try {
       const res = await joinCloudChurchGroup({
@@ -68,6 +83,7 @@ export default function CommunityGroupsV2({
   };
 
   const handleContribute = async (challengeId) => {
+    if (!ensureCommunityMember()) return;
     if (!churchGroup || !churchGroup.code) {
       onToast?.("⛪ Crée ou rejoins d'abord un groupe d'Église pour contribuer aux défis collectifs.");
       return;
@@ -160,7 +176,9 @@ export default function CommunityGroupsV2({
             <strong style={{ display: "block", marginBottom: 6 }}>Créer un groupe</strong>
             <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
               <input className="v2-text-input" value={groupNameInput} onChange={(e) => setGroupNameInput(e.target.value)} style={{ flex: 1, minWidth: "min(100%, 120px)" }} />
-              <button className="btn primary small" disabled={busy} onClick={handleCreate}>Créer</button>
+              <button className="btn primary small" disabled={busy} onClick={handleCreate}>
+                {isGuest && guestPolicy?.enabled ? "🔒 Créer" : "Créer"}
+              </button>
             </div>
           </div>
 
@@ -174,7 +192,9 @@ export default function CommunityGroupsV2({
                 onChange={(e) => setJoinCodeInput(e.target.value.toUpperCase().slice(0, 6))}
                 style={{ flex: 1, minWidth: "min(100%, 120px)" }}
               />
-              <button className="btn secondary small" disabled={busy} onClick={handleJoin}>Rejoindre</button>
+              <button className="btn secondary small" disabled={busy} onClick={handleJoin}>
+                {isGuest && guestPolicy?.enabled ? "🔒 Rejoindre" : "Rejoindre"}
+              </button>
             </div>
           </div>
         </div>

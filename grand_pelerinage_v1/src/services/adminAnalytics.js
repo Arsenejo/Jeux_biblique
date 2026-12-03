@@ -898,11 +898,23 @@ const DEFAULT_SYSTEM_FLAGS = {
   maintenanceMessage: "Maintenance spirituelle ou mise à jour en cours — vos données restent en sécurité.",
   prayersEnabled: true,
   duelsEnabled: true,
-  dailyChallengeEnabled: true
+  dailyChallengeEnabled: true,
+  guestLimitsEnabled: true,
+  guestMaxFreeStages: 3,
+  guestMaxDailyMiniGames: 2,
+  guestMaxCarnetNotes: 1,
+  guestMaxLeitnerVerses: 2,
+  guestMaxBlessingDownloads: 1
 };
 
 export function loadSystemFlags() {
   return { ...DEFAULT_SYSTEM_FLAGS, ...readJsonStore(SYSTEM_FLAGS_KEY, {}) };
+}
+
+function clampGuestQuota(val, min, max, fallback) {
+  const n = Number(val);
+  if (!Number.isFinite(n)) return fallback;
+  return Math.max(min, Math.min(max, Math.floor(n)));
 }
 
 export async function saveSystemFlags(flags = {}) {
@@ -912,6 +924,12 @@ export async function saveSystemFlags(flags = {}) {
     prayersEnabled: flags.prayersEnabled !== false,
     duelsEnabled: flags.duelsEnabled !== false,
     dailyChallengeEnabled: flags.dailyChallengeEnabled !== false,
+    guestLimitsEnabled: flags.guestLimitsEnabled !== false,
+    guestMaxFreeStages: clampGuestQuota(flags.guestMaxFreeStages, 0, 20, DEFAULT_SYSTEM_FLAGS.guestMaxFreeStages),
+    guestMaxDailyMiniGames: clampGuestQuota(flags.guestMaxDailyMiniGames, 0, 20, DEFAULT_SYSTEM_FLAGS.guestMaxDailyMiniGames),
+    guestMaxCarnetNotes: clampGuestQuota(flags.guestMaxCarnetNotes, 0, 10, DEFAULT_SYSTEM_FLAGS.guestMaxCarnetNotes),
+    guestMaxLeitnerVerses: clampGuestQuota(flags.guestMaxLeitnerVerses, 0, 10, DEFAULT_SYSTEM_FLAGS.guestMaxLeitnerVerses),
+    guestMaxBlessingDownloads: clampGuestQuota(flags.guestMaxBlessingDownloads, 0, 5, DEFAULT_SYSTEM_FLAGS.guestMaxBlessingDownloads),
     updatedAt: Date.now()
   };
   writeJsonStore(SYSTEM_FLAGS_KEY, clean);

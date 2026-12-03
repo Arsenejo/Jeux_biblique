@@ -29,6 +29,7 @@ const CommunityGroupsV2 = lazy(() => import("./features/community/CommunityGroup
 const BibleStudyEnhancements = lazy(() => import("./features/bible/BibleStudyEnhancements"));
 const AdminPortalApp = lazy(() => import("./features/admin/AdminPortalApp"));
 const PedagogicalAndAccessibilityCard = lazy(() => import("./features/profile/PedagogicalAndAccessibilityCard"));
+const GuestUpgradeModal = lazy(() => import("./components/GuestUpgradeModal"));
 import {
   initPelerinAuth,
   syncPelerinProfile,
@@ -53,6 +54,13 @@ import { sendProgressSummaryEmail } from "./services/brevoMailer";
 import { awardStageCompletion, clampScore, dueLeitnerCards, motionAllowed, reviewLeitnerCard, updateDailyStreak } from "./services/progression";
 import { createMemorizationCard, getMemorizationDashboardStats } from "./services/memorizationEngine";
 import { getEpochChests } from "./services/gamificationEngine";
+import {
+  resolveGuestPolicy,
+  canGuestAccessEpoch,
+  canGuestPlayStage,
+  canGuestUseFeature,
+  getGuestDiscoverySummary
+} from "./services/guestAccess";
 import { loadAccessibilityPrefs, saveAccessibilityPrefs, applyAccessibilityToDocument } from "./services/accessibilitySettings";
 import {
   loadNotificationPrefs,
@@ -255,6 +263,8 @@ function App() {
   // Authentification multi-appareils (Modal & Compte)
   const [authModalOpen, setAuthModalOpen] = useState(false);
   const [authRedirectError, setAuthRedirectError] = useState("");
+  const [guestGateInfo, setGuestGateInfo] = useState(null);
+  const [guestCounterTick, setGuestCounterTick] = useState(0);
   const [sendingBrevoEmail, setSendingBrevoEmail] = useState(false);
 
   // Bible et Carnet
@@ -767,8 +777,51 @@ function App() {
     }
   };
 
+  // Mode Découverte Invité (quotas pilotables depuis /admin)
+  const isGuest = !user || Boolean(user.isAnonymous);
+  const guestPolicy = useMemo(() => resolveGuestPolicy(systemFlags), [systemFlags]);
+  const guestDiscoverySummary = useMemo(
+    () => getGuestDiscoverySummary({ completedStages, isGuest, policy: guestPolicy }),
+    [completedStages, isGuest, guestPolicy, guestCounterTick]
+  );
+
+  const openGuestGate = useCallback((gateResult) => {
+    if (gateResult && !gateResult.allowed) {
+      setGuestGateInfo(gateResult);
+      return false;
+    }
+    return true;
+  }, []);
+
+  const openArenaGuarded = () => {
+    const check = canGuestUseFeature("arena", isGuest, {}, guestPolicy);
+    if (!openGuestGate(check)) return;
+    setShowInfiniteArena(true);
+  };
+
+  const openBible66Guarded = () => {
+    const check = canGuestUseFeature("books66", isGuest, {}, guestPolicy);
+    if (!openGuestGate(check)) return;
+    setShowBible66Modal(true);
+  };
+
+  const openShopGuarded = () => {
+    const check = canGuestUseFeature("shop", isGuest, {}, guestPolicy);
+    if (!openGuestGate(check)) return;
+    setGraceShopModalOpen(true);
+  };
+
+  const openInviteGuarded = () => {
+    const check = canGuestUseFeature("invite", isGuest, {}, guestPolicy);
+    if (!openGuestGate(check)) return;
+    setInviteModalOpen(true);
+  };
+
   // Sauvegarde dans le Carnet Spirituel
   const handleSaveNote = async (source = "Méditation personnelle") => {
+    const carnetGate = canGuestUseFeature("carnet", isGuest, { carnetCount: carnetNotes.length }, guestPolicy);
+    if (!openGuestGate(carnetGate)) return;
+
     if (!reflectionInput.trim()) {
       notify("Écris quelques mots avant d'enregistrer ta pensée 🌿");
       return;
@@ -791,6 +844,9 @@ function App() {
 
   // Création d'une intention de prière avec validation de fraternité et sécurité
   const handleCreatePrayer = async () => {
+    const prayerGate = canGuestUseFeature("community_prayer", isGuest, {}, guestPolicy);
+    if (!openGuestGate(prayerGate)) return;
+
     if (systemFlags.prayersEnabled === false) {
       notify("🕊️ Le dépôt de nouvelles prières est momentanément en pause par l'administration.");
       return;
@@ -826,6 +882,9 @@ function App() {
 
   // Soutien fraternel en 1 clic
   const handleSupportPrayer = async (prayerId) => {
+    const supportGate = canGuestUseFeature("community_support", isGuest, {}, guestPolicy);
+    if (!openGuestGate(supportGate)) return;
+
     const updated = await supportCommunityPrayer(prayerId);
     setCommunityPrayers(updated);
     notify("Tu as prié pour cette intention. Que Dieu vous fortifie ! 🕊️");
@@ -834,6 +893,9 @@ function App() {
 
   // Signalement bienveillant et masquage d'un contenu inapproprié
   const handleFlagPrayer = async (prayerId) => {
+    const flagGate = canGuestUseFeature("community_support", isGuest, {}, guestPolicy);
+    if (!openGuestGate(flagGate)) return;
+
     const confirmReport = window.confirm(
       "Souhaites-tu masquer cette intention et la signaler pour modération fraternelle ?"
     );
@@ -1247,6 +1309,22 @@ function App() {
     const stageObjPreview = allKnownStages.find((s) => s.id === stageId) || currentStages[0];
     const bonus = BONUS_STAGES.find((item) => item.id === stageId);
     const epochId = stageObjPreview?.epoch || selectedEpochId;
+    const epochList = EPOCH_STAGES[epochId] || currentStages;
+    const stageIdxInEpoch = bonus ? 99 : Math.max(0, epochList.findIndex((s) => s.id === stageId));
+
+    // Contrôle du quota Mode Découverte pour les visiteurs invités
+    const guestStageCheck = canGuestPlayStage({
+      stageId,
+      epochId,
+      stageIndexInEpoch: stageIdxInEpoch,
+      completedStages,
+      isGuest,
+      policy: guestPolicy
+    });
+    if (!openGuestGate(guestStageCheck)) {
+      return;
+    }
+
     const allowed = bonus
       ? isBonusPlayable(bonus, BIBLE_EPOCHS, EPOCH_STAGES, completedStages)
       : isStagePlayable(stageId, epochId, BIBLE_EPOCHS, EPOCH_STAGES, completedStages);
@@ -1328,6 +1406,16 @@ function App() {
 
   // Ancrer un verset lu dans le Jardin depuis la Bible (V1 Leitner + V2 4-étapes)
   const handleAnchorVerse = (verseRef, verseText, livre = "") => {
+    const alreadyAnchored = Boolean(saved.leitnerCards?.[verseRef] || saved.memorizationCards?.[verseRef]);
+    if (!alreadyAnchored) {
+      const memoCount = Math.max(
+        Object.keys(saved.memorizationCards || {}).length,
+        Object.keys(saved.leitnerCards || {}).length
+      );
+      const memoGate = canGuestUseFeature("memorization", isGuest, { memorizedCount: memoCount }, guestPolicy);
+      if (!openGuestGate(memoGate)) return;
+    }
+
     setSaved((prev) => {
       const prevCards = prev.leitnerCards || {};
       const prevMemoCards = prev.memorizationCards || {};
@@ -1515,6 +1603,8 @@ function App() {
   };
 
   const handleClaimEpochChest = (chest) => {
+    const chestGate = canGuestUseFeature("chest", isGuest, {}, guestPolicy);
+    if (!openGuestGate(chestGate)) return;
     if (!chest || !chest.ready || chest.claimed) return;
     setSaved((prev) => {
       const prevChests = Array.isArray(prev.unlockedChests) ? prev.unlockedChests : [];
@@ -1798,11 +1888,11 @@ function App() {
             <button
               type="button"
               className="invite-badge-btn"
-              onClick={() => setInviteModalOpen(true)}
-              title="Inviter un ami ou partager ton score"
+              onClick={openInviteGuarded}
+              title={isGuest && guestPolicy.enabled ? "Connecte-toi pour inviter un ami et partager ton score" : "Inviter un ami ou partager ton score"}
             >
               <UserPlus size={15} />
-              <span className="hide-compact">Inviter</span>
+              <span className="hide-compact">{isGuest && guestPolicy.enabled ? "🔒 Inviter" : "Inviter"}</span>
             </button>
 
             {/* LAMPES DE FOI (VIES / VIGILANCE) */}
@@ -1854,6 +1944,28 @@ function App() {
             </button>
           </div>
         </header>
+
+        {/* BANDEAU DISCRET MODE DÉCOUVERTE INVITÉ */}
+        {guestDiscoverySummary && (
+          <div className="guest-discovery-banner" role="region" aria-label="Mode découverte invité">
+            <div className="guest-discovery-info">
+              <span className="guest-discovery-tag">🌱 Mode Découverte</span>
+              <span>
+                <b>{guestDiscoverySummary.stagesUsed}/{guestDiscoverySummary.stagesMax}</b> étapes gratuites ·{" "}
+                <b>{guestDiscoverySummary.gamesUsedToday}/{guestDiscoverySummary.gamesMaxToday}</b> mini-jeux auj. ·{" "}
+                Bible en lecture libre
+              </span>
+            </div>
+            <button
+              type="button"
+              className="guest-discovery-cta"
+              onClick={() => setAuthModalOpen(true)}
+            >
+              <span>Créer mon compte gratuit</span>
+              <ChevronRight size={14} />
+            </button>
+          </div>
+        )}
 
         {/* 1. ONGLET ACCUEIL */}
         {tab === "Accueil" && (
@@ -1993,21 +2105,21 @@ function App() {
                     <button
                       type="button"
                       className="elevation-btn arena-launch-btn"
-                      onClick={() => setShowInfiniteArena(true)}
+                      onClick={openArenaGuarded}
                       title="Relever des défis infinis avec multiplicateur de série"
                     >
                       <Zap size={16} />
-                      <span>Arène Infinie</span>
+                      <span>{isGuest && guestPolicy.enabled ? "🔒 Arène Infinie" : "Arène Infinie"}</span>
                     </button>
 
                     <button
                       type="button"
                       className="elevation-btn books-launch-btn"
-                      onClick={() => setShowBible66Modal(true)}
+                      onClick={openBible66Guarded}
                       title="Explorer l'encyclopédie et les quiz des 66 livres de la Bible"
                     >
                       <BookOpen size={16} />
-                      <span>66 Livres ({masteredBooks.length}/66)</span>
+                      <span>{isGuest && guestPolicy.enabled ? "🔒 66 Livres" : `66 Livres (${masteredBooks.length}/66)`}</span>
                     </button>
 
                     <button
@@ -2023,10 +2135,10 @@ function App() {
                     <button
                       type="button"
                       className="elevation-btn shop-btn"
-                      onClick={() => setGraceShopModalOpen(true)}
+                      onClick={openShopGuarded}
                       title="Boutique de Grâce et restauration de lampes"
                     >
-                      <span>🪔 Boutique de Grâce</span>
+                      <span>{isGuest && guestPolicy.enabled ? "🔒 Boutique de Grâce" : "🪔 Boutique de Grâce"}</span>
                     </button>
                   </div>
                 </div>
@@ -2215,20 +2327,20 @@ function App() {
                 <button
                   type="button"
                   className="secondary-button"
-                  onClick={() => setShowInfiniteArena(true)}
+                  onClick={openArenaGuarded}
                   title="Entrer dans l'Arène de la Foi (défi infini)"
                 >
                   <Zap size={16} />
-                  <span>⚔️ Arène Infinie</span>
+                  <span>{isGuest && guestPolicy.enabled ? "🔒 Arène Infinie" : "⚔️ Arène Infinie"}</span>
                 </button>
                 <button
                   type="button"
                   className="secondary-button"
-                  onClick={() => setShowBible66Modal(true)}
+                  onClick={openBible66Guarded}
                   title="Découvrir les 66 livres canoniques et relever leurs défis"
                 >
                   <BookOpen size={16} />
-                  <span>📚 66 Livres ({masteredBooks.length}/66)</span>
+                  <span>{isGuest && guestPolicy.enabled ? "🔒 66 Livres" : `📚 66 Livres (${masteredBooks.length}/66)`}</span>
                 </button>
               </div>
             </div>
@@ -2258,14 +2370,19 @@ function App() {
 
               <div className="epochs-scroll">
                 {BIBLE_EPOCHS.map((epoch, epochIndex) => {
-                  const epochOpen = isEpochUnlocked(epoch.id, BIBLE_EPOCHS, EPOCH_STAGES, completedStages);
+                  const guestEpochCheck = canGuestAccessEpoch(epoch.id, isGuest, guestPolicy);
+                  const epochOpen = guestEpochCheck.allowed && isEpochUnlocked(epoch.id, BIBLE_EPOCHS, EPOCH_STAGES, completedStages);
                   const previousEpoch = epochIndex > 0 ? BIBLE_EPOCHS[epochIndex - 1] : null;
                   return (
                   <button
                     key={epoch.id}
                     className={`epoch-card ${selectedEpochId === epoch.id ? "active" : ""} ${epochOpen ? "" : "locked"}`}
-                    aria-disabled={!epochOpen}
+                    aria-disabled={guestEpochCheck.allowed && !epochOpen}
                     onClick={() => {
+                      if (!guestEpochCheck.allowed) {
+                        openGuestGate(guestEpochCheck);
+                        return;
+                      }
                       if (!epochOpen) {
                         notify(previousEpoch
                           ? `Achève « ${previousEpoch.nom} » pour ouvrir ${epoch.nom}.`
@@ -2282,7 +2399,13 @@ function App() {
                   >
                     <div className="epoch-icon">{epochOpen ? epoch.icon : "🔒"}</div>
                     <div className="epoch-name">{epoch.nom}</div>
-                    <div className="epoch-books">{epochOpen ? epoch.livres : "Se débloque ensuite"}</div>
+                    <div className="epoch-books">
+                      {!guestEpochCheck.allowed
+                        ? "Compte gratuit requis"
+                        : epochOpen
+                          ? epoch.livres
+                          : "Se débloque ensuite"}
+                    </div>
                   </button>
                   );
                 })}
@@ -2350,7 +2473,15 @@ function App() {
                 <ol className="path-trail">
                 {currentStages.map((node, nodeIndex) => {
                   const isDone = completedStages.includes(node.id);
-                  const unlocked = isStagePlayable(node.id, selectedEpochId, BIBLE_EPOCHS, EPOCH_STAGES, completedStages);
+                  const guestNodeGate = canGuestPlayStage({
+                    stageId: node.id,
+                    epochId: selectedEpochId,
+                    stageIndexInEpoch: nodeIndex,
+                    completedStages,
+                    isGuest,
+                    policy: guestPolicy
+                  });
+                  const unlocked = guestNodeGate.allowed && isStagePlayable(node.id, selectedEpochId, BIBLE_EPOCHS, EPOCH_STAGES, completedStages);
                   const isCurrent = frontierStage?.id === node.id && !isDone;
 
                   return (
@@ -2359,14 +2490,18 @@ function App() {
                       type="button"
                       className={`path-node ${isDone ? "done" : ""} ${isCurrent ? "current" : ""} ${unlocked ? "" : "locked"} ${node.subtile ? "subtile-node" : ""}`}
                       onClick={() => {
+                        if (!guestNodeGate.allowed) {
+                          openGuestGate(guestNodeGate);
+                          return;
+                        }
                         if (!unlocked) {
                           notify("Franchis l'étape précédente pour ouvrir celle-ci.");
                           return;
                         }
                         startStage(node.id);
                       }}
-                      aria-label={unlocked ? node.titre : `${node.titre}, verrouillée`}
-                      aria-disabled={!unlocked}
+                      aria-label={!guestNodeGate.allowed ? `${node.titre}, compte gratuit requis` : unlocked ? node.titre : `${node.titre}, verrouillée`}
+                      aria-disabled={guestNodeGate.allowed && !unlocked}
                     >
                       <span className="node-circle">
                         {isDone ? <Check size={20} /> : unlocked ? <span>{nodeIndex + 1}</span> : <LockKeyhole size={16} />}
@@ -2380,8 +2515,9 @@ function App() {
                           {node.coutVie && <span className="attr-pill lampe">🪔 Défi</span>}
                         </div>
                         {isDone && <span className="node-stars">★ ★ ★</span>}
-                        {isCurrent && <em>Prochaine étape</em>}
-                        {!unlocked && <em className="node-lock-note">Verrouillée</em>}
+                        {isCurrent && guestNodeGate.allowed && <em>Prochaine étape</em>}
+                        {!guestNodeGate.allowed && <em className="node-lock-note">🔒 Compte gratuit</em>}
+                        {guestNodeGate.allowed && !unlocked && <em className="node-lock-note">Verrouillée</em>}
                       </span>
                     </button>
                     </li>
@@ -2937,11 +3073,15 @@ function App() {
                 gameStats={saved.gameStats || {}}
                 gamesAdminConfig={gamesAdminConfig}
                 systemFlags={systemFlags}
+                isGuest={isGuest}
+                guestPolicy={guestPolicy}
+                onRequireAuth={openGuestGate}
+                onGuestCounterChanged={() => setGuestCounterTick((t) => t + 1)}
                 onReward={handleV2GameReward}
                 onDailyCompleted={handleDailyChallengeCompleted}
                 onAnchorVerse={handleAnchorVerse}
-                onOpenArena={() => setShowInfiniteArena(true)}
-                onOpen66Books={() => setShowBible66Modal(true)}
+                onOpenArena={openArenaGuarded}
+                onOpen66Books={openBible66Guarded}
                 onToast={notify}
               />
             </Suspense>
@@ -2960,11 +3100,11 @@ function App() {
               <button
                 type="button"
                 className="secondary-button"
-                onClick={() => setShowBible66Modal(true)}
+                onClick={openBible66Guarded}
                 title="Explorer les fiches et quiz de tous les 66 livres de la Bible"
               >
                 <BookOpen size={16} />
-                <span>📚 Trésor des 66 Livres ({masteredBooks.length}/66)</span>
+                <span>{isGuest && guestPolicy.enabled ? "🔒 Trésor des 66 Livres" : `📚 Trésor des 66 Livres (${masteredBooks.length}/66)`}</span>
               </button>
             </div>
 
@@ -3235,6 +3375,9 @@ function App() {
                 leaderboard={leaderboard}
                 onGroupUpdated={(g) => setChurchGroupState(g)}
                 onToast={notify}
+                isGuest={isGuest}
+                guestPolicy={guestPolicy}
+                onRequireAuth={openGuestGate}
               />
             </Suspense>
 
@@ -3906,6 +4049,12 @@ function App() {
             profileName={profileName}
             leagueName={getCurrentLeague(xp).league.nom}
             notify={notify}
+            isGuest={isGuest}
+            guestPolicy={guestPolicy}
+            onRequireAuth={(gate) => {
+              setBlessingModalOpen(false);
+              openGuestGate(gate);
+            }}
           />
         </Suspense>
       )}
@@ -4060,6 +4209,30 @@ function App() {
             onUpdateMemorizationCard={handleUpdateMemorizationCard}
             onReward={({ xp: gXp = 0, pearls: gPearls = 0 }) => handleV2GameReward({ gameId: "memorization", xp: gXp, pearls: gPearls, stars: 3 })}
             onToast={notify}
+            isGuest={isGuest}
+            guestPolicy={guestPolicy}
+            onRequireAuth={(gate) => {
+              setMemorizationHubOpen(false);
+              openGuestGate(gate);
+            }}
+          />
+        </Suspense>
+      )}
+
+      {/* MODALE D'INCITATION DOUCE MODE DÉCOUVERTE INVITÉ */}
+      {guestGateInfo && (
+        <Suspense fallback={null}>
+          <GuestUpgradeModal
+            isOpen={Boolean(guestGateInfo)}
+            gateInfo={guestGateInfo}
+            xp={xp}
+            pearls={pearls}
+            completedStagesCount={completedStages.length}
+            onClose={() => setGuestGateInfo(null)}
+            onOpenAuth={() => {
+              setGuestGateInfo(null);
+              setAuthModalOpen(true);
+            }}
           />
         </Suspense>
       )}

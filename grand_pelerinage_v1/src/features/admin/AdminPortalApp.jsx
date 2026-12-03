@@ -973,13 +973,82 @@ export default function AdminPortalApp({
                     <span>☀️ Activer le Défi du Jour</span>
                     <input type="checkbox" checked={systemFlags.dailyChallengeEnabled !== false} onChange={(e) => setSystemFlags({ ...systemFlags, dailyChallengeEnabled: e.target.checked })} />
                   </label>
+
+                  <hr style={{ border: "none", borderTop: "1px solid var(--line)", margin: "6px 0" }} />
+                  <strong style={{ fontSize: 14 }}>🌱 Mode Découverte Invité (Quotas avant inscription)</strong>
+                  <label style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                    <span>🔒 Encadrer l'accès invité (incitation à créer un compte gratuit)</span>
+                    <input
+                      type="checkbox"
+                      checked={systemFlags.guestLimitsEnabled !== false}
+                      onChange={(e) => setSystemFlags({ ...systemFlags, guestLimitsEnabled: e.target.checked })}
+                    />
+                  </label>
+                  <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 175px), 1fr))", gap: 10 }}>
+                    <label style={{ display: "grid", gap: 4, fontSize: 12.5 }}>
+                      <span>Étapes gratuites (Époque 1)</span>
+                      <input
+                        type="number"
+                        min={0}
+                        max={20}
+                        className="v2-text-input"
+                        value={systemFlags.guestMaxFreeStages ?? 3}
+                        onChange={(e) => setSystemFlags({ ...systemFlags, guestMaxFreeStages: Number(e.target.value) })}
+                      />
+                    </label>
+                    <label style={{ display: "grid", gap: 4, fontSize: 12.5 }}>
+                      <span>Mini-jeux découverte / jour</span>
+                      <input
+                        type="number"
+                        min={0}
+                        max={20}
+                        className="v2-text-input"
+                        value={systemFlags.guestMaxDailyMiniGames ?? 2}
+                        onChange={(e) => setSystemFlags({ ...systemFlags, guestMaxDailyMiniGames: Number(e.target.value) })}
+                      />
+                    </label>
+                    <label style={{ display: "grid", gap: 4, fontSize: 12.5 }}>
+                      <span>Notes Carnet d'essai</span>
+                      <input
+                        type="number"
+                        min={0}
+                        max={10}
+                        className="v2-text-input"
+                        value={systemFlags.guestMaxCarnetNotes ?? 1}
+                        onChange={(e) => setSystemFlags({ ...systemFlags, guestMaxCarnetNotes: Number(e.target.value) })}
+                      />
+                    </label>
+                    <label style={{ display: "grid", gap: 4, fontSize: 12.5 }}>
+                      <span>Versets Mémorisation d'essai</span>
+                      <input
+                        type="number"
+                        min={0}
+                        max={10}
+                        className="v2-text-input"
+                        value={systemFlags.guestMaxLeitnerVerses ?? 2}
+                        onChange={(e) => setSystemFlags({ ...systemFlags, guestMaxLeitnerVerses: Number(e.target.value) })}
+                      />
+                    </label>
+                    <label style={{ display: "grid", gap: 4, fontSize: 12.5 }}>
+                      <span>Cartes Bénédiction offertes</span>
+                      <input
+                        type="number"
+                        min={0}
+                        max={5}
+                        className="v2-text-input"
+                        value={systemFlags.guestMaxBlessingDownloads ?? 1}
+                        onChange={(e) => setSystemFlags({ ...systemFlags, guestMaxBlessingDownloads: Number(e.target.value) })}
+                      />
+                    </label>
+                  </div>
+
                   <button
                     type="button"
                     className="btn primary small"
                     onClick={async () => {
                       const savedF = await saveSystemFlags(systemFlags);
                       setSystemFlags(savedF);
-                      showMsg("⚙️ Paramètres système enregistrés !");
+                      showMsg("⚙️ Paramètres système et quotas invités enregistrés !");
                     }}
                   >
                     Appliquer les paramètres

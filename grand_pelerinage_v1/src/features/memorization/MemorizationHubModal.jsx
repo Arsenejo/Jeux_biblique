@@ -10,6 +10,7 @@ import {
 } from "../../services/memorizationEngine.js";
 import { speakFrench, playSfx } from "../../services/audioSpeech.js";
 import { useAccessibleModal } from "../../hooks/useAccessibleModal.js";
+import { canGuestUseFeature, DEFAULT_GUEST_POLICY } from "../../services/guestAccess.js";
 
 export default function MemorizationHubModal({
   open,
@@ -18,7 +19,10 @@ export default function MemorizationHubModal({
   leitnerCards = {},
   onUpdateMemorizationCard,
   onReward,
-  onToast
+  onToast,
+  isGuest = false,
+  guestPolicy = DEFAULT_GUEST_POLICY,
+  onRequireAuth = null
 }) {
   const [subTab, setSubTab] = useState("dashboard"); // "dashboard" | "train" | "catalog"
   const [activeRef, setActiveRef] = useState(null);
@@ -45,6 +49,16 @@ export default function MemorizationHubModal({
     if (existing) {
       setActiveRef(verse.ref);
       setSubTab("train");
+      return;
+    }
+    const check = canGuestUseFeature(
+      "memorization",
+      isGuest,
+      { memorizedCount: Object.keys(memorizationCards || {}).length },
+      guestPolicy
+    );
+    if (!check.allowed) {
+      onRequireAuth?.(check);
       return;
     }
     const fresh = createMemorizationCard(verse, Date.now());

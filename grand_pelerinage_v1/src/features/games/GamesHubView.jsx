@@ -36,6 +36,12 @@ import {
 } from "../../services/gamesEngine.js";
 import { speakFrench, playSfx } from "../../services/audioSpeech.js";
 import { loadGamesAdminConfig } from "../../services/adminAnalytics.js";
+import {
+  canGuestPlayMiniGame,
+  getGuestDailyGamesState,
+  recordGuestMiniGamePlay,
+  DEFAULT_GUEST_POLICY
+} from "../../services/guestAccess.js";
 
 const GAMES_CATALOG = [
   { id: "daily", titre: "Le Défi du Jour", icone: "☀️", badge: "Quotidien", resume: "5 questions variées renouvelées chaque jour pour toute l'église." },
@@ -61,15 +67,35 @@ export default function GamesHubView({
   onOpen66Books,
   onToast,
   gamesAdminConfig = null,
-  systemFlags = null
+  systemFlags = null,
+  isGuest = false,
+  guestPolicy = DEFAULT_GUEST_POLICY,
+  onRequireAuth = null,
+  onGuestCounterChanged = null
 }) {
   const [activeGame, setActiveGame] = useState("hub");
+  const [guestDailyCount, setGuestDailyCount] = useState(() => getGuestDailyGamesState().count);
   const todayKey = getTodayDateKey();
   const dailyDoneToday = Boolean(dailyChallengeHistory?.[todayKey]);
   const gamesAdminCfg = useMemo(() => gamesAdminConfig || loadGamesAdminConfig(), [gamesAdminConfig]);
   const awardWithMultiplier = (payload) => {
     const mult = Number(gamesAdminCfg?.xpMultiplier) || 1;
     onReward?.({ ...payload, xp: Math.round((Number(payload?.xp) || 0) * mult) });
+  };
+
+  const handleLaunchGame = (gameId) => {
+    const check = canGuestPlayMiniGame(gameId, isGuest, guestPolicy);
+    if (!check.allowed) {
+      onRequireAuth?.(check);
+      return;
+    }
+    if (isGuest && guestPolicy?.enabled) {
+      const next = recordGuestMiniGamePlay(gameId);
+      setGuestDailyCount(next.count);
+      onGuestCounterChanged?.();
+    }
+    setActiveGame(gameId);
+    if (gameId === "chrono") selectChronoLevel(chronoLevelIdx);
   };
 
   const mvPool = useMemo(() => getDynamicMysteryVersesPool(), []);
@@ -150,6 +176,16 @@ export default function GamesHubView({
   const currentCharacter = useMemo(() => getCharacterJourney(charIdx), [charIdx]);
 
   const resetMysteryRound = (nextIdx = mvIndex, nextMode = mvMode) => {
+    if (isGuest && guestPolicy?.enabled && nextIdx !== mvIndex) {
+      const check = canGuestPlayMiniGame("mystery", isGuest, guestPolicy);
+      if (!check.allowed) {
+        onRequireAuth?.(check);
+        return;
+      }
+      const next = recordGuestMiniGamePlay("mystery");
+      setGuestDailyCount(next.count);
+      onGuestCounterChanged?.();
+    }
     setMvIndex(nextIdx);
     setMvMode(nextMode);
     setMvBlankInputs({});
@@ -297,10 +333,14 @@ export default function GamesHubView({
             </div>
             <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
               {gamesAdminCfg?.enabledGames?.arena !== false && (
-                <button className="btn secondary" onClick={onOpenArena}>⚔️ Arène Infinie</button>
+                <button className="btn secondary" onClick={onOpenArena}>
+                  {isGuest && guestPolicy?.enabled ? "🔒 Arène Infinie" : "⚔️ Arène Infinie"}
+                </button>
               )}
               {gamesAdminCfg?.enabledGames?.books66 !== false && (
-                <button className="btn secondary" onClick={onOpen66Books}>📚 Défi 66 Livres</button>
+                <button className="btn secondary" onClick={onOpen66Books}>
+                  {isGuest && guestPolicy?.enabled ? "🔒 Défi 66 Livres" : "📚 Défi 66 Livres"}
+                </button>
               )}
             </div>
           </div>
@@ -309,13 +349,31 @@ export default function GamesHubView({
         <div className="v2-games-grid">
           {visibleGames.map((g) => {
             const isFeatured = g.id === gamesAdminCfg?.featuredGameId;
+            const isDiscoveryAllowed = !isGuest || !guestPolicy?.enabled || (guestPolicy.allowedMiniGameIds || []).includes(g.id);
+            const maxDaily = Number(guestPolicy?.maxDailyMiniGames ?? 2);
+            const remainingDaily = Math.max(0, maxDaily - guestDailyCount);
             return (
-              <div key={g.id} className="card v2-game-card" style={isFeatured ? { borderColor: "#f59e0b" } : undefined}>
+              <div
+                key={g.id}
+                className="card v2-game-card"
+                style={{
+                  ...(isFeatured ? { borderColor: "#f59e0b" } : {}),
+                  ...(!isDiscoveryAllowed ? { opacity: 0.88 } : {})
+                }}
+              >
                 <div className="v2-game-card-top">
                   <span className="v2-game-emoji">{g.icone}</span>
                   <div style={{ display: "flex", gap: 6, flexWrap: "wrap", justifyContent: "flex-end" }}>
                     {isFeatured && <span className="badge" style={{ background: "#fef3c7", color: "#92400e" }}>⭐ En vedette</span>}
-                    <span className="badge">{g.id === "daily" && dailyDoneToday ? "✅ Fait aujourd'hui" : g.badge}</span>
+                    {!isDiscoveryAllowed ? (
+                      <span className="guest-lock-pill">🔒 Compte gratuit</span>
+                    ) : isGuest && guestPolicy?.enabled ? (
+                      <span className="badge" style={{ background: "#ecfdf5", color: "#047857" }}>
+                        🌱 Essai ({remainingDaily}/{maxDaily} auj.)
+                      </span>
+                    ) : (
+                      <span className="badge">{g.id === "daily" && dailyDoneToday ? "✅ Fait aujourd'hui" : g.badge}</span>
+                    )}
                   </div>
                 </div>
                 <h3 style={{ margin: "10px 0 6px" }}>{g.titre}</h3>
@@ -325,13 +383,10 @@ export default function GamesHubView({
                     Parties : {gameStats?.[g.id] || 0}
                   </span>
                   <button
-                    className="btn primary small"
-                    onClick={() => {
-                      setActiveGame(g.id);
-                      if (g.id === "chrono") selectChronoLevel(chronoLevelIdx);
-                    }}
+                    className={`btn ${isDiscoveryAllowed ? "primary" : "secondary"} small`}
+                    onClick={() => handleLaunchGame(g.id)}
                   >
-                    Jouer →
+                    {isDiscoveryAllowed ? "Jouer →" : "🔒 Débloquer"}
                   </button>
                 </div>
               </div>
