@@ -310,7 +310,7 @@ async function processMail(body, env = {}, ip = "local", headers = null) {
     return { status: 400, body: { success: false, error: message.error } };
   }
 
-  const apiKey = env.BREVO_API_KEY || "";
+  const apiKey = String(env.BREVO_API_KEY || "").trim().replace(/^["']|["']$/g, "");
   if (!apiKey || apiKey.length < 10) {
     return {
       status: 200,
@@ -333,8 +333,8 @@ async function processMail(body, env = {}, ip = "local", headers = null) {
 
   const payload = {
     sender: {
-      name: env.BREVO_SENDER_NAME || "Le Grand Pèlerinage de la Bible",
-      email: env.BREVO_SENDER_EMAIL || "contact@jeux-eeag.vercel.app"
+      name: String(env.BREVO_SENDER_NAME || "Le Grand Pèlerinage de la Bible").trim().replace(/^["']|["']$/g, ""),
+      email: String(env.BREVO_SENDER_EMAIL || "contact@jeux-eeag.vercel.app").trim().replace(/^["']|["']$/g, "")
     },
     to: [{ email: message.toEmail, name: message.toName || "Pèlerin" }],
     subject: message.subject,
@@ -362,20 +362,25 @@ async function processMail(body, env = {}, ip = "local", headers = null) {
 
   if (!response.ok) {
     const errorData = await response.json().catch(() => ({}));
-    console.warn("[mailCore] Brevo API refusal:", response.status, errorData.code || "");
+    console.warn("[mailCore] Brevo API refusal:", response.status, errorData.code || "", errorData.message || "");
+    const rawMsg = String(errorData.message || "").toLowerCase();
+    const isAuthKeyError = response.status === 401 || rawMsg.includes("key not found") || rawMsg.includes("unauthorized");
+    const friendlyError = isAuthKeyError
+      ? "Le service d'e-mail Brevo doit être reconnecté côté serveur (clé API Brevo à renouveler sur Vercel)."
+      : errorData.message || "Le service de courriel a refusé l'envoi.";
     if (body.kind === "welcome") {
       return {
         status: 200,
         body: {
           success: false,
           deferred: true,
-          error: errorData.message || "Courriel de bienvenue différé (vérifier la configuration Brevo / IP autorisées)."
+          error: friendlyError
         }
       };
     }
     return {
       status: 502,
-      body: { success: false, error: errorData.message || "Le service de courriel a refusé l'envoi." }
+      body: { success: false, error: friendlyError }
     };
   }
 
