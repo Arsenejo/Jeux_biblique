@@ -37,10 +37,21 @@ import { getReportedPrayerIds, reportPrayerLocally } from "./moderation.js";
 import { sendWelcomeEmail } from "./brevoMailer.js";
 import { clampScore } from "./progression.js";
 
-// Configuration des services Cloud (projet defi-jean)
+const FIRST_PARTY_AUTH_HOSTS = new Set(["jeux-eeag.vercel.app"]);
+
+export function resolveFirebaseAuthDomain() {
+  const envDomain = typeof import.meta !== "undefined" ? import.meta.env?.VITE_FIREBASE_AUTH_DOMAIN : "";
+  if (envDomain) return envDomain;
+  if (typeof window !== "undefined" && FIRST_PARTY_AUTH_HOSTS.has(window.location?.hostname)) {
+    return window.location.hostname;
+  }
+  return "defi-jean.firebaseapp.com";
+}
+
+// Configuration des services Cloud (projet defi-jean — authDomain first-party sur jeux-eeag.vercel.app)
 export const firebaseConfig = {
   apiKey: (typeof import.meta !== "undefined" && import.meta.env?.VITE_FIREBASE_API_KEY) || "AIzaSyDsIYH4rplT1giMld2cxq4x1IqWMnyIZ6Q",
-  authDomain: (typeof import.meta !== "undefined" && import.meta.env?.VITE_FIREBASE_AUTH_DOMAIN) || "defi-jean.firebaseapp.com",
+  authDomain: resolveFirebaseAuthDomain(),
   projectId: (typeof import.meta !== "undefined" && import.meta.env?.VITE_FIREBASE_PROJECT_ID) || "defi-jean",
   storageBucket: (typeof import.meta !== "undefined" && import.meta.env?.VITE_FIREBASE_STORAGE_BUCKET) || "defi-jean.firebasestorage.app",
   messagingSenderId: (typeof import.meta !== "undefined" && import.meta.env?.VITE_FIREBASE_MESSAGING_SENDER_ID) || "23332908996",

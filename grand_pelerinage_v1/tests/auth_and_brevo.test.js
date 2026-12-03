@@ -136,6 +136,7 @@ test("Sécurité & Unicité: Aucune simulation factice de session lors d'erreur 
   const firebaseSrc = fs.readFileSync(path.join(rootDir, "src", "services", "firebase.js"), "utf8");
   assert.ok(firebaseSrc.includes("signInWithRedirect") && firebaseSrc.includes("getRedirectResult"), "firebase.js doit gérer signInWithRedirect et getRedirectResult");
   assert.ok(firebaseSrc.includes("GOOGLE_REDIRECT_PENDING_KEY") && firebaseSrc.includes("onRedirectIssue"), "firebase.js doit détecter un retour Google vidé par le blocage cookies tiers");
+  assert.ok(firebaseSrc.includes("resolveFirebaseAuthDomain") && firebaseSrc.includes("jeux-eeag.vercel.app"), "firebase.js doit activer authDomain first-party sur jeux-eeag.vercel.app");
   assert.ok(!firebaseSrc.includes("await finalizeGoogleUserProfile(user)"), "finalizeGoogleUserProfile ne doit pas bloquer le retour de loginWithGoogle");
 
   const swSrc = fs.readFileSync(path.join(rootDir, "public", "sw.js"), "utf8");
