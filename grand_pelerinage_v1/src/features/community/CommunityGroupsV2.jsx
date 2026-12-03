@@ -113,14 +113,16 @@ export default function CommunityGroupsV2({
         memorized: Number(u.memorizedCount ?? u.stagesValidees) || 0,
         isMe: false
       })),
-    {
-      name: `${pelerinName} (Toi)`,
-      xp: Number(xp) || 0,
-      pearls: Number(pearls) || 0,
-      stages: Number(completedStagesCount) || 0,
-      memorized: Number(memorizedCount) || 0,
-      isMe: true
-    }
+    ...(!isGuest
+      ? [{
+          name: `${pelerinName} (Toi)`,
+          xp: Number(xp) || 0,
+          pearls: Number(pearls) || 0,
+          stages: Number(completedStagesCount) || 0,
+          memorized: Number(memorizedCount) || 0,
+          isMe: true
+        }]
+      : [])
   ];
 
   const displayedLeaderboard =
@@ -251,6 +253,11 @@ export default function CommunityGroupsV2({
             </div>
           ))}
         </div>
+        {isGuest && (
+          <p className="muted" style={{ margin: "10px 0 0", fontSize: 12, textAlign: "center" }}>
+            🔒 Connecte-toi gratuitement pour apparaître dans le classement officiel de la Fraternité.
+          </p>
+        )}
       </div>
     </div>
   );

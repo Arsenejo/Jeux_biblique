@@ -688,12 +688,9 @@ export async function loadPelerinProfile(uid) {
       // Réconciliation bidirectionnelle sans perte de progrès
       const reconciled = reconcilePelerinData(localData, cloudData);
 
-      // Met à jour le cache local avec la fusion propre
+      // Met à jour UNIQUEMENT le cache local dédié à cet utilisateur (ne jamais polluer les clés invité globales)
       try {
         localStorage.setItem("pelerinage_profile_" + uid, JSON.stringify(reconciled));
-        if (reconciled.saved) {
-          localStorage.setItem("pelerinage_progress", JSON.stringify(reconciled.saved));
-        }
       } catch {}
 
       return reconciled;

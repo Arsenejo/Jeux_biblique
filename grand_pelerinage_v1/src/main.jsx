@@ -61,6 +61,14 @@ import {
   canGuestUseFeature,
   getGuestDiscoverySummary
 } from "./services/guestAccess";
+import {
+  GUEST_DEFAULT_NAME,
+  resolveDisplayedPilgrimName,
+  hasGuestDiscoveryProgress,
+  persistSessionProfileLocal,
+  clearSharedSessionStorage,
+  sanitizeGuestLocalStorageOnBoot
+} from "./services/sessionIsolation";
 import { loadAccessibilityPrefs, saveAccessibilityPrefs, applyAccessibilityToDocument } from "./services/accessibilitySettings";
 import {
   loadNotificationPrefs,
@@ -150,6 +158,7 @@ function shuffleArray(arr) {
 function App() {
   const [tab, setTab] = useState("Accueil");
   const [user, setUser] = useState(null);
+  const [authResolved, setAuthResolved] = useState(false);
   const [firebaseStatus, setFirebaseStatus] = useState("local");
   const [toast, setToast] = useState("");
   const [confettiActive, setConfettiActive] = useState(false);
@@ -175,15 +184,10 @@ function App() {
     } catch {}
   }, [nightMode]);
 
-  // Profil et Progression du Pèlerin avec parsing sécurisé
+  // Profil et Progression du Pèlerin : en invité, ne jamais afficher le nom résiduel d'un compte déconnecté
   const [profileName, setProfileName] = useState(() => {
-    try {
-      const raw = localStorage.getItem("pelerinage_profile_local");
-      const p = raw ? JSON.parse(raw) : null;
-      return (p && typeof p === "object" && typeof p.profileName === "string") ? p.profileName : "Ami pèlerin";
-    } catch {
-      return "Ami pèlerin";
-    }
+    sanitizeGuestLocalStorageOnBoot();
+    return GUEST_DEFAULT_NAME;
   });
 
   // États pour l'unicité stricte du pseudonyme dans la base commune
@@ -508,32 +512,60 @@ function App() {
     });
   }, [lampes]);
 
-  // Initialisation Authentification transparente Firebase & Chargement (sans race condition d'écrasement)
+  // Initialisation Authentification transparente Firebase & Chargement (isolation stricte invité vs connecté)
   useEffect(() => {
     let unsubAuth;
     initPelerinAuth(async (currentUser, status) => {
       profileHydratedRef.current = false;
       setUser(currentUser);
       setFirebaseStatus(status);
+      setAuthResolved(true);
 
       if (currentUser) {
         const fallbackDisplayName = (currentUser.displayName || "").trim();
+        let guestSeedSaved = null;
+        try {
+          const rawGuestProg = localStorage.getItem("pelerinage_progress");
+          if (rawGuestProg) {
+            const parsedGuest = JSON.parse(rawGuestProg);
+            if (hasGuestDiscoveryProgress(parsedGuest)) guestSeedSaved = parsedGuest;
+          }
+        } catch {}
+
         try {
           const cloudData = await loadPelerinProfile(currentUser.uid);
           if (cloudData) {
-            if (cloudData.profileName && cloudData.profileName !== "Ami pèlerin") {
+            if (cloudData.profileName && cloudData.profileName !== GUEST_DEFAULT_NAME) {
               setProfileName(cloudData.profileName);
             } else if (fallbackDisplayName.length >= 2) {
               setProfileName(fallbackDisplayName);
+            } else {
+              setProfileName(GUEST_DEFAULT_NAME);
             }
             if (cloudData.saved) {
-              setSaved((prev) => migratePelerinProfileV2(reconcilePelerinData({ saved: prev }, { saved: cloudData.saved }).saved));
-              if (typeof cloudData.saved.lampes === "number") {
-                setLampes(cloudData.saved.lampes);
+              const mergedSaved = guestSeedSaved
+                ? migratePelerinProfileV2(reconcilePelerinData({ saved: guestSeedSaved }, { saved: cloudData.saved }).saved)
+                : migratePelerinProfileV2(cloudData.saved);
+              setSaved(mergedSaved);
+              if (typeof mergedSaved.lampes === "number") {
+                setLampes(mergedSaved.lampes);
               }
             }
-          } else if (fallbackDisplayName.length >= 2) {
-            setProfileName(fallbackDisplayName);
+          } else {
+            setProfileName(fallbackDisplayName.length >= 2 ? fallbackDisplayName : GUEST_DEFAULT_NAME);
+            if (guestSeedSaved) {
+              setSaved(migratePelerinProfileV2(guestSeedSaved));
+            } else {
+              setSaved(migratePelerinProfileV2({}));
+              setLampes(5);
+            }
+          }
+          // Après transfert de l'essai invité dans le compte, purger les clés partagées invité
+          if (guestSeedSaved) {
+            try {
+              localStorage.removeItem("pelerinage_profile_local");
+              localStorage.removeItem("pelerinage_progress");
+            } catch {}
           }
         } finally {
           profileHydratedRef.current = true;
@@ -554,6 +586,9 @@ function App() {
         const notes = await loadCarnetNotes(currentUser.uid);
         setCarnetNotes(notes);
       } else {
+        // Invité : ne jamais afficher le nom ou les données résiduelles d'un compte précédemment connecté
+        sanitizeGuestLocalStorageOnBoot();
+        setProfileName(GUEST_DEFAULT_NAME);
         profileHydratedRef.current = true;
         const notes = getLocalCarnetNotes("local");
         setCarnetNotes(notes);
@@ -608,29 +643,38 @@ function App() {
     setExerciseFeedback("Temps écoulé ! Prends ton temps pour relire le texte et t'appuyer sur le conseil de recherche 📖");
   }, [timerRunning, timeLeft, tab, contemplativeMode, currentStageForTimer, notify]);
 
-  // Sauvegarde locale immédiate et synchronisation cloud debouncée (600ms) — protégée par profileHydratedRef
+  // Sauvegarde locale strictement cloisonnée (invité vs pelerinage_profile_<uid>) + sync cloud debouncée (600ms)
   useEffect(() => {
-    const profilePayload = {
+    if (!authResolved) return;
+    const currentlyGuest = !user || Boolean(user.isAnonymous);
+    const effectiveName = resolveDisplayedPilgrimName({
+      isGuest: currentlyGuest,
       profileName,
+      userDisplayName: user?.displayName
+    });
+    const profilePayload = {
+      profileName: effectiveName,
       xp,
       pearls,
       streak,
       saved,
       avatar: "🌿"
     };
-    try {
-      localStorage.setItem("pelerinage_progress", JSON.stringify(saved));
-      localStorage.setItem("pelerinage_profile_local", JSON.stringify(profilePayload));
-    } catch {}
+    persistSessionProfileLocal({
+      uid: user?.uid,
+      isGuest: currentlyGuest,
+      profilePayload,
+      saved
+    });
 
-    if (!user || !profileHydratedRef.current) return;
+    if (currentlyGuest || !user?.uid || !profileHydratedRef.current) return;
 
     const timer = setTimeout(() => {
       syncPelerinProfile(user.uid, profilePayload);
     }, 600);
 
     return () => clearTimeout(timer);
-  }, [profileName, saved, xp, pearls, streak, user]);
+  }, [authResolved, profileName, saved, xp, pearls, streak, user]);
 
   // Centrage automatique et glissement fluide vers l'étape en cours
   useEffect(() => {
@@ -663,14 +707,40 @@ function App() {
   };
 
   const handleLogout = async () => {
+    profileHydratedRef.current = false;
     await logoutPelerin();
+    clearSharedSessionStorage({ keepGuestQuota: true });
     setUser(null);
     setFirebaseStatus("guest");
-    setCarnetNotes(getLocalCarnetNotes("local"));
+    setProfileName(GUEST_DEFAULT_NAME);
+    setSaved(migratePelerinProfileV2({}));
+    setLampes(5);
+    setSelectedEpochId("racines");
+    setActiveStageId(1);
+    setCarnetNotes([]);
+    setChurchGroupState(null);
+    setNotifInbox([]);
+    setPseudoError("");
+    setPseudoSuccess("");
+    setReflectionInput("");
+    setNewPrayerText("");
+    setGuestGateInfo(null);
+    setTab("Accueil");
+    profileHydratedRef.current = true;
     notify("Tu es déconnecté·e. Ta progression reste en sécurité sur ton compte 🌿");
   };
 
   const handleSaveProfileName = async () => {
+    if (isGuest) {
+      openGuestGate({
+        allowed: false,
+        code: "profile_pseudo_locked",
+        badge: "Pseudo unique garanti",
+        title: "Réserve ton nom unique de pèlerin",
+        message: "En mode invité, ton identité reste « Ami pèlerin ». Crée ton compte gratuit en 1 clic pour choisir et réserver ton nom unique dans la communauté !"
+      });
+      return;
+    }
     setPseudoError("");
     setPseudoSuccess("");
     const clean = normalizePseudo(profileName);
@@ -777,12 +847,16 @@ function App() {
     }
   };
 
-  // Mode Découverte Invité (quotas pilotables depuis /admin)
+  // Mode Découverte Invité (quotas pilotables depuis /admin) & identité canonique affichée
   const isGuest = !user || Boolean(user.isAnonymous);
+  const displayProfileName = useMemo(
+    () => resolveDisplayedPilgrimName({ isGuest, profileName, userDisplayName: user?.displayName }),
+    [isGuest, profileName, user?.displayName]
+  );
   const guestPolicy = useMemo(() => resolveGuestPolicy(systemFlags), [systemFlags]);
   const guestDiscoverySummary = useMemo(
-    () => getGuestDiscoverySummary({ completedStages, isGuest, policy: guestPolicy }),
-    [completedStages, isGuest, guestPolicy, guestCounterTick]
+    () => (authResolved ? getGuestDiscoverySummary({ completedStages, isGuest, policy: guestPolicy }) : null),
+    [authResolved, completedStages, isGuest, guestPolicy, guestCounterTick]
   );
 
   const openGuestGate = useCallback((gateResult) => {
@@ -1917,10 +1991,10 @@ function App() {
                 type="button"
                 className="user-auth-badge"
                 onClick={() => setTab("Profil")}
-                title={`Connecté : ${user.email || profileName} (Synchronisé sur tous vos appareils)`}
+                title={`Connecté : ${user.email || displayProfileName} (Synchronisé sur tous vos appareils)`}
               >
                 <span className="sync-dot" />
-                <span className="auth-badge-name">{user.displayName || profileName}</span>
+                <span className="auth-badge-name">{displayProfileName}</span>
               </button>
             ) : (
               <button
@@ -1937,8 +2011,8 @@ function App() {
             <button className="profile-chip hide-mobile" onClick={() => setTab("Profil")}>
               <span className="avatar">🌿</span>
               <span>
-                {profileName}
-                <small>Niveau {completedStages.length >= 4 ? 2 : 1}</small>
+                {displayProfileName}
+                <small>{isGuest ? "Mode Invité" : `Niveau ${completedStages.length >= 4 ? 2 : 1}`}</small>
               </span>
               <ChevronRight size={15} />
             </button>
@@ -1997,7 +2071,7 @@ function App() {
 
             <Suspense fallback={<div className="card" style={{ padding: 18 }}>Chargement du tableau de bord…</div>}>
               <HomeDashboardV2
-                pelerinName={profileName}
+                pelerinName={displayProfileName}
                 xp={xp}
                 streak={streak}
                 completedStages={completedStages}
@@ -3067,7 +3141,7 @@ function App() {
           <section className="page">
             <Suspense fallback={<div className="card" style={{ padding: 24 }}>Chargement de l'Espace Jeux Bibliques…</div>}>
               <GamesHubView
-                pelerinName={profileName}
+                pelerinName={displayProfileName}
                 pedagogicalProfile={saved.pedagogicalProfile || "explorateur"}
                 dailyChallengeHistory={saved.dailyChallengeHistory || {}}
                 gameStats={saved.gameStats || {}}
@@ -3365,7 +3439,7 @@ function App() {
 
             <Suspense fallback={<div className="card" style={{ padding: 18 }}>Chargement de la communauté…</div>}>
               <CommunityGroupsV2
-                pelerinName={profileName}
+                pelerinName={displayProfileName}
                 uid={user?.uid}
                 xp={xp}
                 pearls={pearls}
@@ -3483,7 +3557,7 @@ function App() {
                 </div>
 
                 {/* LISTE DES AUTRES MARCHES */}
-                <div style={{ background: "rgba(255,255,255,0.9)", border: "1px solid var(--line)", borderRadius: "16px", padding: "16px" }}>
+                <div className="fraternite-rank-list">
                   {leaderboard.slice(3).map((item, index) => (
                     <div
                       key={item.id}
@@ -3498,7 +3572,7 @@ function App() {
                       <b style={{ width: "24px", color: "var(--muted)", fontSize: "12px" }}>#{index + 4}</b>
                       <span style={{ fontSize: "20px" }}>{item.avatar}</span>
                       <div style={{ flex: 1 }}>
-                        <b style={{ fontSize: "13px", color: "#17324d", display: "block" }}>{item.nom}</b>
+                        <b className="fraternite-rank-name">{item.nom}</b>
                         <small style={{ color: "var(--muted)", fontSize: "11px" }}>{item.niveau}</small>
                       </div>
                       <b style={{ fontSize: "13px", color: "#0756a5" }}>{item.points} XP</b>
@@ -3563,15 +3637,17 @@ function App() {
                 <div className="profile-pseudo-row" style={{ display: "flex", gap: "8px", flexWrap: "wrap", marginTop: "4px", marginBottom: "6px" }}>
                   <input
                     id="pelerin-name"
-                    value={profileName}
+                    value={isGuest ? GUEST_DEFAULT_NAME : profileName}
+                    readOnly={isGuest}
                     onChange={(e) => {
+                      if (isGuest) return;
                       setProfileName(e.target.value.slice(0, 30));
                       setPseudoError("");
                       setPseudoSuccess("");
                     }}
                     maxLength={30}
                     placeholder="Ton prénom ou pseudo unique"
-                    style={{ flex: "1 1 160px", minWidth: 0 }}
+                    style={{ flex: "1 1 160px", minWidth: 0, opacity: isGuest ? 0.78 : 1 }}
                   />
                   <button
                     type="button"
@@ -3579,10 +3655,10 @@ function App() {
                     style={{ padding: "8px 12px", fontSize: "12px", whiteSpace: "nowrap" }}
                     onClick={handleSaveProfileName}
                     disabled={isSavingPseudo}
-                    title="Vérifier et réserver ce nom unique dans la base de données commune"
+                    title={isGuest ? "Connecte-toi pour choisir et réserver ton nom unique" : "Vérifier et réserver ce nom unique dans la base de données commune"}
                   >
                     {isSavingPseudo ? <RefreshCw size={13} className="spin-icon" /> : <ShieldCheck size={13} />}
-                    <span>Valider l'unicité</span>
+                    <span>{isGuest ? "🔒 Choisir mon pseudo" : "Valider l'unicité"}</span>
                   </button>
                 </div>
                 {pseudoError && (
@@ -3598,7 +3674,7 @@ function App() {
 
                 {/* BLOC D'AUTHENTIFICATION & SYNCHRONISATION MULTI-APPAREILS */}
                 {user && !user.isAnonymous ? (
-                  <div style={{ background: "#f8fafc", border: "1px solid #e2e8f0", borderRadius: "14px", padding: "14px", margin: "14px 0", textAlign: "left" }}>
+                  <div className="profile-sync-card">
                     <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "6px" }}>
                       <b style={{ fontSize: "13px", color: "var(--text)" }}>Compte Pèlerin Synchronisé</b>
                       <span className="pill" style={{ background: "#e8f7ed", color: "#159447", fontSize: "11px", padding: "2px 8px" }}>
@@ -3617,7 +3693,7 @@ function App() {
                         disabled={sendingBrevoEmail}
                       >
                         {sendingBrevoEmail ? <RefreshCw size={13} className="spin-icon" /> : <MailCheck size={13} />}
-                        <span>Recevoir mon bilan par e-mail (Brevo)</span>
+                        <span>Recevoir mon bilan par e-mail</span>
                       </button>
                       <button
                         type="button"
@@ -3631,7 +3707,7 @@ function App() {
                     </div>
                   </div>
                 ) : (
-                  <div style={{ background: "#eff6ff", border: "1px solid #bfdbfe", borderRadius: "14px", padding: "16px", margin: "16px 0", textAlign: "left" }}>
+                  <div className="profile-guest-callout">
                     <div style={{ display: "flex", alignItems: "center", gap: "8px", marginBottom: "6px" }}>
                       <AlertCircle size={16} color="#2563eb" />
                       <b style={{ fontSize: "13px", color: "#1e40af" }}>Ne perds jamais ta progression</b>
@@ -3674,13 +3750,13 @@ function App() {
                   className="secondary-button full"
                   onClick={() => {
                     if (user && !user.isAnonymous) {
-                      notify("Ton compte est parfaitement synchronisé sur le Cloud 🌐");
+                      notify("Ton compte est parfaitement sauvegardé en ligne sur tous tes appareils 🌐");
                     } else {
                       setAuthModalOpen(true);
                     }
                   }}
                 >
-                  {user && !user.isAnonymous ? "Vérifier la synchronisation Cloud" : "Activer la synchronisation Cloud"}
+                  {user && !user.isAnonymous ? "Vérifier la sauvegarde en ligne" : "Activer la sauvegarde multi-appareils"}
                 </button>
 
                 {/* ACTIONS COMPLÉMENTAIRES : PWA ET PRÉSENTATION */}
@@ -4008,7 +4084,7 @@ function App() {
             isOpen={inviteModalOpen}
             onClose={() => setInviteModalOpen(false)}
             user={user}
-            profileName={profileName}
+            profileName={displayProfileName}
             stats={{
               xp,
               pearls,
@@ -4046,7 +4122,7 @@ function App() {
           <BlessingShareModal
             isOpen={blessingModalOpen}
             onClose={() => setBlessingModalOpen(false)}
-            profileName={profileName}
+            profileName={displayProfileName}
             leagueName={getCurrentLeague(xp).league.nom}
             notify={notify}
             isGuest={isGuest}
