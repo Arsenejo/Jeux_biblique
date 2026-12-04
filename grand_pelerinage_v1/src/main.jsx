@@ -18,6 +18,7 @@ import { EXTENDED_BIBLE_CHAPTERS } from "./data/bibleGamesData";
 
 // Code-splitting (React.lazy) pour alléger le chargement initial mobile et isoler complètement /admin
 const AuthModal = lazy(() => import("./components/AuthModal").then((m) => ({ default: m.AuthModal })));
+const AuthActionPage = lazy(() => import("./components/AuthActionPage"));
 const InviteShareModal = lazy(() => import("./components/InviteShareModal"));
 const BlessingShareModal = lazy(() => import("./components/BlessingShareModal"));
 const ChurchInfoModal = lazy(() => import("./components/ChurchInfoModal"));
@@ -1875,6 +1876,18 @@ function App() {
     { name: "Bible", icon: BookOpen },
     { name: "Profil", icon: UserRound }
   ];
+
+  // PAGE D'ACTION FIREBASE AUTH (/auth/action : réinitialisation mot de passe & vérification e-mail)
+  const isAuthActionRoute =
+    typeof window !== "undefined" &&
+    /^\/auth\/action\/?$/i.test(window.location.pathname || "");
+  if (isAuthActionRoute) {
+    return (
+      <Suspense fallback={<div style={{ padding: 32, textAlign: "center" }}>Chargement de la vérification sécurisée…</div>}>
+        <AuthActionPage onDone={() => { window.location.href = "/"; }} />
+      </Suspense>
+    );
+  }
 
   // PORTAIL D'ADMINISTRATION STRICTEMENT ISOLÉ SUR /admin (chargé paresseusement)
   if (isAdminRoute) {

@@ -26,7 +26,7 @@ import {
   sendEmailVerification,
   signOut
 } from "firebase/auth";
-import { getFirebaseServices } from "./firebase.js";
+import { getFirebaseServices, loginWithGoogle } from "./firebase.js";
 import { BIBLE_66_BOOKS } from "../data/bible66Books.js";
 import {
   APP_IDENTITY_STORAGE_KEY,
@@ -251,11 +251,21 @@ export async function verifyAdminCredentials(email = "", password = "", now = Da
   }
 
   let firebaseUser = null;
+  let caughtErr = null;
   try {
     const cred = await signInFn(cleanEmail, rawPass);
     firebaseUser = cred?.user || null;
-  } catch {
+  } catch (err) {
+    caughtErr = err;
     firebaseUser = null;
+  }
+
+  const caughtCode = String(caughtErr?.code || caughtErr?.message || "").toLowerCase();
+  if (caughtCode.includes("operation-not-allowed") || caughtCode.includes("password_login_disabled")) {
+    return {
+      ok: false,
+      error: "La connexion par E-mail / Mot de passe n'est pas encore activée dans Firebase Console (Authentication → Sign-in method). Utilise « Continuer avec Google » ci-dessus ou active le fournisseur E-mail/Mot de passe."
+    };
   }
 
   if (!firebaseUser || !firebaseUser.uid) {
@@ -308,6 +318,61 @@ export async function verifyAdminCredentials(email = "", password = "", now = Da
   });
 
   return { ok: true, session };
+}
+
+/**
+ * Connexion administrateur en 1 clic via Google (réservée exclusivement aux comptes autorisés super_admin / admins_eglise).
+ */
+export async function verifyAdminGoogleSignIn(now = Date.now()) {
+  const { auth, db } = getFirebaseServices();
+  if (!auth) {
+    return { ok: false, error: "Service d'authentification Firebase indisponible." };
+  }
+  try {
+    const res = await loginWithGoogle({ preferRedirect: false });
+    if (res?.redirected) {
+      return { ok: false, redirected: true };
+    }
+    const firebaseUser = res?.user || auth.currentUser;
+    if (!firebaseUser || !firebaseUser.uid) {
+      return { ok: false, error: "La connexion Google a été annulée." };
+    }
+    const authorizedRole = await resolveFirebaseAdminRole(firebaseUser, db);
+    if (!authorizedRole || !ADMIN_ROLE_TABS[authorizedRole]) {
+      try {
+        await signOut(auth);
+      } catch {}
+      return {
+        ok: false,
+        error: "Ce compte Google n'est pas autorisé à accéder au portail d'administration."
+      };
+    }
+    resetAdminRateLimitForTests();
+    const session = {
+      email: String(firebaseUser.email || "").trim().toLowerCase(),
+      role: authorizedRole,
+      uid: firebaseUser.uid,
+      emailVerified: Boolean(firebaseUser.emailVerified),
+      cloudConnected: true,
+      loggedInAt: now,
+      expiresAt: now + SESSION_TTL_MS
+    };
+    try {
+      if (typeof sessionStorage !== "undefined") sessionStorage.setItem(ADMIN_SESSION_KEY, JSON.stringify(session));
+      if (typeof localStorage !== "undefined") localStorage.removeItem(ADMIN_SESSION_KEY);
+    } catch {}
+    await recordAdminAuditLog({
+      action: "Connexion Administrateur (Google)",
+      details: `Connexion Google Auth vérifiée (${authorizedRole})`,
+      actorEmail: session.email
+    });
+    return { ok: true, session };
+  } catch (err) {
+    return {
+      ok: false,
+      error: err?.message || "Impossible de finaliser la connexion Google administrateur."
+    };
+  }
 }
 
 /* ============================================================================
