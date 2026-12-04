@@ -87,10 +87,17 @@ export default function WelcomeLanding({
           </div>
 
           <p className="landing-description">
-            Plus qu'un simple jeu biblique, <b>Le Grand Pèlerinage</b> est une retraite vivante
-            à travers plus de 270 étapes pan-bibliques, les questions du Défi Jean, des défis de foi avec vos lampes,
-            la mémorisation par répétition espacée et une fraternité bienveillante.
+            Plus qu'un jeu biblique, <b>{brand.appName || "Le Grand Pèlerinage"}</b> est un compagnon vivant
+            pour sonder les Écritures : <b>272 étapes</b> de la Genèse à l'Apocalypse, <b>17 mini-jeux de discernement</b> (Épreuve des Béréens, Bouclier de la Foi, Prophéties, Paraboles, Atlas, Grilles &amp; Soirée d'Église), la mémorisation espacée et une fraternité bienveillante.
           </p>
+
+          {/* CHIFFRES CLÉS V2.1 */}
+          <div className="landing-stats-strip" aria-label="Aperçu du contenu">
+            <div className="landing-stat-pill"><strong>272</strong><span>Étapes bibliques</span></div>
+            <div className="landing-stat-pill"><strong>17</strong><span>Mini-jeux &amp; Pack Vérité</span></div>
+            <div className="landing-stat-pill"><strong>66</strong><span>Livres LSG 1910</span></div>
+            <div className="landing-stat-pill"><strong>100 %</strong><span>Gratuit · Sans pub</span></div>
+          </div>
 
           {/* APPELS À L'ACTION PROÉMINENTS */}
           <div className="landing-cta-box">
@@ -101,12 +108,12 @@ export default function WelcomeLanding({
                 onClick={onLoginClick}
               >
                 <LogIn size={20} />
-                <span>Créer mon compte / Me connecter</span>
+                <span>Créer mon compte gratuit / Me connecter</span>
                 <ChevronRight size={18} />
               </button>
               <p className="cta-hint">
                 <Cloud size={14} />
-                <b>Recommandé</b> : Retrouvez votre progression et votre sentier sur tous vos appareils (PC, tablette, mobile) sans jamais recommencer à zéro.
+                <b>Accès illimité &amp; multi-appareils</b> : Débloque les 7 époques, les 17 mini-jeux, le Défi 66 Livres, la Fraternité et reçois tes identifiants par e-mail.
               </p>
             </div>
 
@@ -121,14 +128,32 @@ export default function WelcomeLanding({
                 onClick={onStartAsGuest}
               >
                 <Leaf size={18} />
-                <span>Découvrir en visiteur</span>
+                <span>Essayer en Mode Découverte</span>
               </button>
               <p className="cta-hint muted">
-                Commencez directement sur cet appareil. Vous pourrez lier votre compte à tout moment pour synchroniser.
+                Découvre gratuitement les 3 premières étapes, 2 mini-jeux par jour et la lecture libre de la Bible avant de créer ton compte.
               </p>
             </div>
           </div>
         </div>
+
+        {/* NOUVEAUTÉ : PACK VÉRITÉ & DISCERNEMENT */}
+        <section className="landing-truth-showcase">
+          <div className="section-title-center">
+            <span className="eyebrow">NOUVEAUTÉ V2.1 · SONDER LES ÉCRITURES</span>
+            <h2>Le Pack Vérité : 8 nouveaux jeux pour ancrer la Parole</h2>
+          </div>
+          <div className="landing-truth-chips">
+            <span>⚖️ L'Épreuve des Béréens</span>
+            <span>🛡️ Le Bouclier de la Foi</span>
+            <span>🔭 Prophétie &amp; Accomplissement</span>
+            <span>💬 Paroles de Vérité</span>
+            <span>🌾 L'Atelier des Paraboles</span>
+            <span>🗺️ L'Atlas du Pèlerin</span>
+            <span>🧩 Grilles des Écritures</span>
+            <span>🔥 Soirée d'Église en Équipes</span>
+          </div>
+        </section>
 
         {/* LES 4 PILIERS DE L'EXPÉRIENCE */}
         <section className="landing-pillars-section">
@@ -142,14 +167,14 @@ export default function WelcomeLanding({
               <div className="pillar-icon-box orange">
                 <Compass size={24} />
               </div>
-              <h3>7 Époques & plus de 270 étapes</h3>
+              <h3>7 Époques &amp; 272 étapes</h3>
               <p>
                 De la Création du monde jusqu'à la Nouvelle Jérusalem, progressez le long d'un sentier panoramique
-                respectant fidèlement le texte de la Louis Segond 1910.
+                fidèle au texte intégral Louis Segond 1910.
               </p>
               <ul className="pillar-bullets">
-                <li><CheckCircle2 size={14} /> Questions aléatoires et fraîches</li>
-                <li><CheckCircle2 size={14} /> Conseils de recherche théologique</li>
+                <li><CheckCircle2 size={14} /> Questions renouvelées et Défi Jean</li>
+                <li><CheckCircle2 size={14} /> Conseils de recherche biblique</li>
               </ul>
             </div>
 
@@ -157,13 +182,13 @@ export default function WelcomeLanding({
               <div className="pillar-icon-box gold">
                 <Flame size={24} />
               </div>
-              <h3>Défis de Foi & Lampes de Vie</h3>
+              <h3>17 Mini-Jeux &amp; Mode Église</h3>
               <p>
-                Stimulez votre mémoire avec des énigmes subtiles, un chronomètre dynamique dégressif
-                et vos 5 lampes de foi. Une halte bienveillante au Puits de Jacob vous régénère en cas de doute.
+                Vérifiez les versets comme les Béréens, répondez aux épreuves par « Il est écrit », explorez nos 3 cartes bibliques
+                ou animez un grand quiz en équipes pour la jeunesse et la famille.
               </p>
               <ul className="pillar-bullets">
-                <li><CheckCircle2 size={14} /> Glisser / déposer tactile & fluide</li>
+                <li><CheckCircle2 size={14} /> Arène Infinie &amp; Défi 66 Livres</li>
                 <li><CheckCircle2 size={14} /> Mode contemplatif sans pression</li>
               </ul>
             </div>
@@ -172,14 +197,14 @@ export default function WelcomeLanding({
               <div className="pillar-icon-box green">
                 <Leaf size={24} />
               </div>
-              <h3>Le Jardin de la Parole (Leitner)</h3>
+              <h3>Jardin de la Parole &amp; Audio</h3>
               <p>
-                Arrosez les versets de vie dans votre jardin intérieur grâce à la répétition espacée (1 jour, 3 jours, 1 semaine, 1 mois)
-                pour les inscrire à jamais dans votre mémoire.
+                Enracinez les versets de vie dans votre cœur grâce à la révision espacée en 4 étapes,
+                à l'écoute audio et à un carnet spirituel strictement privé.
               </p>
               <ul className="pillar-bullets">
                 <li><CheckCircle2 size={14} /> Écoute audio de la Parole</li>
-                <li><CheckCircle2 size={14} /> Carnet spirituel strictement privé</li>
+                <li><CheckCircle2 size={14} /> Carnet personnel 100 % confidentiel</li>
               </ul>
             </div>
 
@@ -187,14 +212,14 @@ export default function WelcomeLanding({
               <div className="pillar-icon-box blue">
                 <Smartphone size={24} />
               </div>
-              <h3>PWA Hors-Ligne & Multi-Écrans</h3>
+              <h3>Fraternité &amp; Multi-Appareils</h3>
               <p>
-                Installez l'application sur votre écran d'accueil et jouez même au désert sans connexion.
-                Dès que le réseau revient, vos données sont synchronisées automatiquement.
+                Installez l'application sur smartphone, tablette ou ordinateur, priez ensemble sur le Mur fraternel,
+                partagez des cartes de bénédiction et jouez même hors connexion.
               </p>
               <ul className="pillar-bullets">
-                <li><CheckCircle2 size={14} /> 100% fonctionnel hors ligne</li>
-                <li><CheckCircle2 size={14} /> Partage de score & invitations Brevo</li>
+                <li><CheckCircle2 size={14} /> Fonctionne hors ligne avec reprise auto</li>
+                <li><CheckCircle2 size={14} /> Cartes de bénédiction &amp; groupes d'église</li>
               </ul>
             </div>
           </div>
@@ -231,6 +256,11 @@ export default function WelcomeLanding({
               Ce jeu est la propriété exclusive de l'<b>{brand.churchName || "Église Évangélique Assemblée de la Grâce"}</b>, sise à <b>{brand.cityCountry || "Issia (Côte d'Ivoire)"}</b>.
             </p>
             <small>{brand.aboutDescription || "Œuvre chrétienne dédiée à l'édification de la foi et à l'enracinement dans la Parole de Dieu."}</small>
+            {brand.serviceTimes && (
+              <p style={{ margin: "6px 0 0", fontSize: 12.5, opacity: 0.9 }}>
+                ⏰ {brand.serviceTimes}
+              </p>
+            )}
             {mapDirectionsUrl && (
               <div style={{ marginTop: 8 }}>
                 <a

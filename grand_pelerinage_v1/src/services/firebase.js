@@ -11,6 +11,10 @@ import {
   signInWithEmailAndPassword,
   signOut,
   sendPasswordResetEmail,
+  sendEmailVerification,
+  EmailAuthProvider,
+  reauthenticateWithCredential,
+  updatePassword,
   updateProfile
 } from "firebase/auth";
 import {
@@ -94,6 +98,9 @@ export function getFirebaseServices() {
   try {
     app = getApps().length ? getApps()[0] : initializeApp(firebaseConfig);
     auth = getAuth(app);
+    try {
+      auth.languageCode = "fr";
+    } catch {}
 
     // Initialisation moderne du cache persistant Firestore avec détection de long-polling
     try {
@@ -406,7 +413,7 @@ async function finalizeGoogleUserProfile(user) {
     }
 
     if (user.email && (!existingCloud || !existingCloud.welcomeSent)) {
-      sendWelcomeEmail(user.email, chosenPseudo).catch(() => {});
+      sendWelcomeEmail(user.email, chosenPseudo, { authProvider: "google" }).catch(() => {});
       await syncPelerinProfile(user.uid, { welcomeSent: true });
     }
   } catch {}
@@ -523,7 +530,7 @@ export async function registerWithEmailPassword(email, password, displayName) {
       welcomeSent: true
     });
 
-    sendWelcomeEmail(user.email, cleanName).catch(() => {});
+    sendWelcomeEmail(user.email, cleanName, { authProvider: "password" }).catch(() => {});
 
     return { success: true, user };
   } catch (err) {
@@ -578,10 +585,11 @@ export async function logoutPelerin() {
 }
 
 /**
- * Réinitialisation du mot de passe par courriel
+ * Réinitialisation du mot de passe par courriel (en français, avec lien de retour vers l'application)
  */
 export async function sendPelerinPasswordReset(email) {
-  if (!email || !email.includes("@")) {
+  const cleanEmail = String(email || "").trim();
+  if (!cleanEmail || !cleanEmail.includes("@")) {
     throw new Error("Veuillez saisir l'adresse e-mail de votre compte pèlerin.");
   }
 
@@ -593,12 +601,84 @@ export async function sendPelerinPasswordReset(email) {
   if (!auth) throw new Error("Le service d'authentification n'est pas disponible.");
 
   try {
-    await sendPasswordResetEmail(auth, email.trim());
+    try {
+      auth.languageCode = "fr";
+    } catch {}
+    const continueOrigin =
+      typeof window !== "undefined" &&
+      (window.location.origin.startsWith("https://") || window.location.hostname === "localhost" || window.location.hostname === "127.0.0.1")
+        ? window.location.origin
+        : "https://jeux-eeag.vercel.app";
+    await sendPasswordResetEmail(auth, cleanEmail, {
+      url: `${continueOrigin}/#profil`,
+      handleCodeInApp: false
+    });
     return { success: true };
   } catch (err) {
     const wrapped = new Error(translateAuthError(err));
     wrapped.isTranslated = true;
     wrapped.code = err?.code;
+    throw wrapped;
+  }
+}
+
+/**
+ * Changement sécurisé du mot de passe depuis la page Profil (avec ré-authentification Firebase)
+ */
+export async function changePelerinPassword(currentPassword, newPassword) {
+  if (!currentPassword || !newPassword) {
+    throw new Error("Veuillez saisir votre mot de passe actuel et le nouveau mot de passe.");
+  }
+  if (String(newPassword).length < 6) {
+    throw new Error("Le nouveau mot de passe doit comporter au moins 6 caractères.");
+  }
+  if (currentPassword === newPassword) {
+    throw new Error("Le nouveau mot de passe doit être différent de l'ancien.");
+  }
+  const { auth } = getFirebaseServices();
+  const user = auth?.currentUser;
+  if (!user || !user.email) {
+    throw new Error("Connecte-toi d'abord à ton compte pour modifier ton mot de passe.");
+  }
+  const hasPasswordProvider = (user.providerData || []).some((p) => p?.providerId === "password");
+  if (!hasPasswordProvider) {
+    throw new Error("Ton compte utilise la connexion Google : la sécurité du mot de passe se gère directement dans ton compte Google.");
+  }
+  try {
+    const cred = EmailAuthProvider.credential(user.email, currentPassword);
+    await reauthenticateWithCredential(user, cred);
+    await updatePassword(user, newPassword);
+    return { success: true };
+  } catch (err) {
+    const code = String(err?.code || "").toLowerCase();
+    if (code.includes("wrong-password") || code.includes("invalid-credential")) {
+      const wrapped = new Error("Le mot de passe actuel est incorrect.");
+      wrapped.isTranslated = true;
+      throw wrapped;
+    }
+    const wrapped = new Error(translateAuthError(err));
+    wrapped.isTranslated = true;
+    throw wrapped;
+  }
+}
+
+/**
+ * Envoie un courriel de vérification d'adresse e-mail à l'utilisateur connecté
+ */
+export async function sendPelerinVerificationEmail() {
+  const { auth } = getFirebaseServices();
+  const user = auth?.currentUser;
+  if (!user) throw new Error("Aucun compte connecté.");
+  if (user.emailVerified) return { success: true, alreadyVerified: true };
+  try {
+    try {
+      auth.languageCode = "fr";
+    } catch {}
+    await sendEmailVerification(user);
+    return { success: true };
+  } catch (err) {
+    const wrapped = new Error(translateAuthError(err));
+    wrapped.isTranslated = true;
     throw wrapped;
   }
 }
@@ -773,57 +853,74 @@ export async function loadCarnetNotes(uid) {
   return mergedLocal;
 }
 
-/**
- * Récupère le classement fraternel des pèlerins
- */
-export async function fetchClassementFraternel() {
-  const { db } = getFirebaseServices();
-  const fauxClassementParDefaut = [
-    { id: "1", uid: null, nom: "Marie de Béthanie", pseudo: "Marie de Béthanie", points: 840, xp: 840, perles: 42, pearls: 42, stagesValidees: 18, niveau: "Pèlerin zélé", avatar: "🌸", isDefault: true },
-    { id: "2", uid: null, nom: "David le Berger", pseudo: "David le Berger", points: 790, xp: 790, perles: 39, pearls: 39, stagesValidees: 16, niveau: "Chantre de la grâce", avatar: "🐑", isDefault: true },
-    { id: "3", uid: null, nom: "Priscille & Aquilas", pseudo: "Priscille & Aquilas", points: 720, xp: 720, perles: 35, pearls: 35, stagesValidees: 14, niveau: "Bâtisseurs d'amour", avatar: "🕊️", isDefault: true },
-    { id: "4", uid: null, nom: "Barnabé le Consolateur", pseudo: "Barnabé le Consolateur", points: 650, xp: 650, perles: 31, pearls: 31, stagesValidees: 12, niveau: "Semeur d'espoir", avatar: "🌿", isDefault: true },
-    { id: "5", uid: null, nom: "Lydie de Philippes", pseudo: "Lydie de Philippes", points: 580, xp: 580, perles: 28, pearls: 28, stagesValidees: 10, niveau: "Cœur accueillant", avatar: "💜", isDefault: true }
-  ];
+const LEGACY_FAKE_PRAYER_IDS = new Set(["p1", "p2", "p3"]);
 
-  if (!db) return fauxClassementParDefaut;
-
+function readCachedAccountStatuses() {
   try {
-    const q = query(collection(db, "classement_pelerins"), orderBy("xp", "desc"), limit(20));
-    const snap = await getDocs(q);
-    if (!snap.empty) {
-      return snap.docs.map((docSnap, index) => {
-        const d = docSnap.data();
-        const xpVal = Number(d.xp) || 0;
-        const pearlsVal = Number(d.pearls) || 0;
-        const stagesVal = Number(d.stagesValidees) || 0;
-        const displayName = d.pseudo || d.profileName || `Pèlerin #${index + 1}`;
-        return {
-          id: docSnap.id,
-          uid: docSnap.id,
-          nom: displayName,
-          pseudo: displayName,
-          points: xpVal,
-          xp: xpVal,
-          perles: pearlsVal,
-          pearls: pearlsVal,
-          stagesValidees: stagesVal,
-          niveau: d.niveau || "Pèlerin de la Parole",
-          avatar: d.avatar || "🌿"
-        };
-      });
-    }
+    if (typeof localStorage === "undefined") return { blockedUids: {}, hiddenLeaderboardUids: {} };
+    const raw = localStorage.getItem("pelerinage_admin_account_statuses_v1");
+    const parsed = raw ? JSON.parse(raw) : null;
+    return {
+      blockedUids: parsed?.blockedUids && typeof parsed.blockedUids === "object" ? parsed.blockedUids : {},
+      hiddenLeaderboardUids: parsed?.hiddenLeaderboardUids && typeof parsed.hiddenLeaderboardUids === "object" ? parsed.hiddenLeaderboardUids : {}
+    };
   } catch {
-    // Si la collection n'est pas encore créée, renvoyer la liste d'encouragement par défaut
+    return { blockedUids: {}, hiddenLeaderboardUids: {} };
   }
-
-  return fauxClassementParDefaut;
 }
 
 /**
- * Récupère les prières du mur communautaire avec filtrage des signalements
+ * Récupère le classement fraternel RÉEL des pèlerins (aucune fausse donnée).
+ * Filtre automatiquement les comptes masqués ou bloqués par l'administration (sauf si includeHidden=true).
  */
-export async function fetchCommunityPrayers() {
+export async function fetchClassementFraternel({ includeHidden = false } = {}) {
+  const { db } = getFirebaseServices();
+  if (!db) return [];
+
+  const statuses = readCachedAccountStatuses();
+
+  try {
+    const q = query(collection(db, "classement_pelerins"), orderBy("xp", "desc"), limit(50));
+    const snap = await getDocs(q);
+    if (!snap.empty) {
+      return snap.docs
+        .map((docSnap, index) => {
+          const d = docSnap.data();
+          const xpVal = Number(d.xp) || 0;
+          const pearlsVal = Number(d.pearls) || 0;
+          const stagesVal = Number(d.stagesValidees) || 0;
+          const displayName = d.pseudo || d.profileName || `Pèlerin #${index + 1}`;
+          const isHidden = Boolean(d.masque || statuses.hiddenLeaderboardUids[docSnap.id]);
+          const isBlocked = Boolean(statuses.blockedUids[docSnap.id]);
+          return {
+            id: docSnap.id,
+            uid: docSnap.id,
+            nom: displayName,
+            pseudo: displayName,
+            points: xpVal,
+            xp: xpVal,
+            perles: pearlsVal,
+            pearls: pearlsVal,
+            stagesValidees: stagesVal,
+            niveau: d.niveau || "Pèlerin de la Parole",
+            avatar: d.avatar || "🌿",
+            masque: isHidden,
+            blocked: isBlocked
+          };
+        })
+        .filter((entry) => includeHidden || (!entry.masque && !entry.blocked));
+    }
+  } catch {
+    // Hors-ligne ou collection encore vide : renvoyer une liste vide authentique (zéro fausse donnée)
+  }
+
+  return [];
+}
+
+/**
+ * Récupère les prières RÉELLES du mur communautaire (supprime les anciennes prières de démonstration p1..p3).
+ */
+export async function fetchCommunityPrayers({ includeHidden = false } = {}) {
   const { db } = getFirebaseServices();
   const reported = getReportedPrayerIds();
 
@@ -831,24 +928,36 @@ export async function fetchCommunityPrayers() {
   try {
     const raw = localStorage.getItem("pelerinage_prieres_communaute");
     if (raw) {
-      localPrayers = JSON.parse(raw).filter((p) => !reported.includes(p.id) && !p.masque);
+      const parsed = JSON.parse(raw);
+      const cleaned = (Array.isArray(parsed) ? parsed : []).filter((p) => p && !LEGACY_FAKE_PRAYER_IDS.has(String(p.id)));
+      if (cleaned.length !== (Array.isArray(parsed) ? parsed.length : 0)) {
+        localStorage.setItem("pelerinage_prieres_communaute", JSON.stringify(cleaned));
+      }
+      localPrayers = cleaned.filter((p) => includeHidden || (!reported.includes(p.id) && !p.masque));
     }
   } catch {}
 
   if (!db) return localPrayers;
 
   try {
-    const q = query(collection(db, "prieres"), orderBy("dateCreation", "desc"), limit(30));
+    const q = query(collection(db, "prieres"), orderBy("dateCreation", "desc"), limit(50));
     const snap = await getDocs(q);
-    if (!snap.empty) {
-      const cloudPrayers = snap.docs.map((d) => ({
+    const cloudPrayers = snap.docs
+      .map((d) => ({
         id: d.id,
         ...d.data()
-      })).filter((p) => !reported.includes(p.id) && !p.masque);
+      }))
+      .filter((p) => !LEGACY_FAKE_PRAYER_IDS.has(String(p.id)))
+      .filter((p) => includeHidden || (!reported.includes(p.id) && !p.masque));
 
-      // Réconciliation intelligente des prières
-      return reconcilePrayers(localPrayers, cloudPrayers);
-    }
+    if (includeHidden) return cloudPrayers;
+
+    // Réconciliation intelligente des prières réelles
+    const hiddenCloudIds = new Set(
+      snap.docs.filter((d) => d.data()?.masque === true).map((d) => d.id)
+    );
+    const filteredLocal = localPrayers.filter((p) => !hiddenCloudIds.has(p.id));
+    return reconcilePrayers(filteredLocal, cloudPrayers);
   } catch {
     // Repli sur le stockage local
   }

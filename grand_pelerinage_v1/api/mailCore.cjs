@@ -225,14 +225,33 @@ function buildMessage(body) {
   if (kind === "welcome") {
     const cleanName = sanitizeHeaderText(body.pilgrimName || "Pèlerin", 50) || "Pèlerin";
     const name = escapeHtml(cleanName);
+    const safeEmail = escapeHtml(toEmail);
+    const isGoogle = String(body.authProvider || "").toLowerCase() === "google";
+    const authLabel = isGoogle ? "Compte Google (connexion 1-clic)" : "Adresse e-mail &amp; Mot de passe";
+    const loginUrl = DEFAULT_APP_ORIGIN;
     return {
       toEmail,
       toName: cleanName,
-      subject: "Bienvenue dans Le Grand Pèlerinage de la Bible",
+      subject: "Bienvenue dans Le Grand Pèlerinage de la Bible — Tes identifiants",
       htmlContent: shell(
         `Paix et grâce, ${name}`,
-        `<p>Ton parcours, ton jardin de versets et ton carnet restent liés à ce compte.</p>
-         <blockquote>« Ta parole est une lampe à mes pieds, et une lumière sur mon sentier. » — Psaume 119:105</blockquote>`
+        `<p>Bienvenue dans la famille du <strong>Grand Pèlerinage de la Bible</strong> ! Ton compte est créé et ta progression sera sauvegardée sur tous tes appareils.</p>
+         <div style="background:#f0f9ff;border:1px solid #bae6fd;border-left:4px solid #159447;border-radius:12px;padding:16px 18px;margin:18px 0;">
+           <p style="margin:0 0 8px;font-weight:bold;color:#0c2742;font-size:14px;">🔐 Tes identifiants de connexion</p>
+           <p style="margin:4px 0;font-size:14px;"><strong>Nom / Pseudo unique :</strong> ${name}</p>
+           <p style="margin:4px 0;font-size:14px;"><strong>Adresse e-mail :</strong> ${safeEmail}</p>
+           <p style="margin:4px 0;font-size:14px;"><strong>Méthode de connexion :</strong> ${authLabel}</p>
+           <p style="margin:10px 0 0;font-size:12px;color:#475569;">
+             ${isGoogle
+               ? "Utilise simplement le bouton « Continuer avec Google » avec cette adresse pour te reconnecter en 1 clic."
+               : "Par mesure de sécurité, ton mot de passe est chiffré et n'est jamais envoyé en clair par courriel. En cas d'oubli, clique sur « Mot de passe oublié ? » sur l'écran de connexion pour en choisir un nouveau."}
+           </p>
+         </div>
+         <p style="margin:16px 0;">
+           <a href="${loginUrl}" style="display:inline-block;background:#159447;color:#ffffff;text-decoration:none;font-weight:bold;padding:12px 20px;border-radius:10px;">Accéder à mon Pèlerinage →</a>
+         </p>
+         <p style="font-size:13px;color:#334155;">Tu as désormais un accès gratuit et illimité aux <strong>272 étapes bibliques</strong>, aux <strong>17 mini-jeux</strong> (dont l'Épreuve des Béréens et le Bouclier de la Foi), au Jardin de la Parole et à la Fraternité.</p>
+         <blockquote style="margin:18px 0 0;padding-left:12px;border-left:3px solid #cbd5e1;font-style:italic;">« Ta parole est une lampe à mes pieds, et une lumière sur mon sentier. » — Psaume 119:105</blockquote>`
       )
     };
   }
@@ -328,6 +347,14 @@ async function processMail(body, env = {}, ip = "local", headers = null) {
     const authCheck = await verifyFirebaseIdToken(authHeader, env);
     if (!authCheck.valid) {
       return { status: 401, body: { success: false, error: "Connexion pèlerin requise pour envoyer un courriel." } };
+    }
+    if (
+      !authCheck.skipped &&
+      (body.kind === "welcome" || body.kind === "progress") &&
+      authCheck.email &&
+      authCheck.email.toLowerCase() !== message.toEmail.toLowerCase()
+    ) {
+      return { status: 403, body: { success: false, error: "Tu ne peux envoyer ce courriel qu'à l'adresse de ton propre compte." } };
     }
   }
 

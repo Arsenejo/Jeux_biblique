@@ -87,6 +87,7 @@ export const SYSTEM_FLAGS_KEY = "pelerinage_admin_system_flags_v2";
 export const GLOBAL_BROADCASTS_KEY = "pelerinage_admin_broadcasts_v2";
 export const BLESSINGS_ADMIN_KEY = "pelerinage_admin_blessings_v2";
 export const GAMES_ADMIN_CONFIG_KEY = "pelerinage_admin_games_cfg_v2";
+export const ACCOUNT_STATUSES_KEY = "pelerinage_admin_account_statuses_v1";
 
 const SESSION_TTL_MS = 12 * 60 * 60 * 1000;
 const MAX_FAILED_ATTEMPTS = 5;
@@ -647,6 +648,116 @@ export async function approveCommunityPrayer(prayerId) {
   return true;
 }
 
+export async function toggleCommunityPrayerVisibility(prayerId, masque = true) {
+  const { db, auth } = getFirebaseServices();
+  if (db && auth?.currentUser?.uid && prayerId) {
+    try {
+      await updateDoc(doc(db, "prieres", prayerId), { masque: Boolean(masque) });
+    } catch {}
+  }
+  await recordAdminAuditLog({
+    action: masque ? "Masquage prière" : "Affichage prière",
+    details: prayerId
+  });
+  return true;
+}
+
+export async function fetchAllPrayersForAdmin() {
+  const { db } = getFirebaseServices();
+  if (!db) return [];
+  try {
+    const snap = await getDocs(query(collection(db, "prieres"), orderBy("dateCreation", "desc"), limit(80)));
+    return snap.docs
+      .map((d) => ({ id: d.id, ...d.data() }))
+      .filter((p) => !["p1", "p2", "p3"].includes(String(p.id)));
+  } catch {
+    return [];
+  }
+}
+
+export function loadAccountStatuses() {
+  const stored = readJsonStore(ACCOUNT_STATUSES_KEY, null);
+  return {
+    blockedUids: stored?.blockedUids && typeof stored.blockedUids === "object" ? { ...stored.blockedUids } : {},
+    hiddenLeaderboardUids: stored?.hiddenLeaderboardUids && typeof stored.hiddenLeaderboardUids === "object" ? { ...stored.hiddenLeaderboardUids } : {},
+    updatedAt: Number(stored?.updatedAt) || 0
+  };
+}
+
+async function persistAccountStatuses(nextStatuses, auditAction, auditDetails) {
+  const clean = {
+    blockedUids: nextStatuses.blockedUids || {},
+    hiddenLeaderboardUids: nextStatuses.hiddenLeaderboardUids || {},
+    updatedAt: Date.now()
+  };
+  writeJsonStore(ACCOUNT_STATUSES_KEY, clean);
+
+  const { db, auth } = getFirebaseServices();
+  if (db && auth?.currentUser?.uid) {
+    try {
+      await setDoc(doc(db, "config_eglise", "comptes_statuts"), { ...clean, serverUpdatedAt: serverTimestamp() });
+    } catch {}
+  }
+  await recordAdminAuditLog({ action: auditAction, details: auditDetails });
+  return clean;
+}
+
+async function readLatestAccountStatusesFromCloud() {
+  const local = loadAccountStatuses();
+  const { db } = getFirebaseServices();
+  if (!db) return local;
+  try {
+    const snap = await getDoc(doc(db, "config_eglise", "comptes_statuts"));
+    if (snap.exists()) {
+      const d = snap.data();
+      return {
+        blockedUids: d?.blockedUids && typeof d.blockedUids === "object" ? { ...d.blockedUids } : {},
+        hiddenLeaderboardUids: d?.hiddenLeaderboardUids && typeof d.hiddenLeaderboardUids === "object" ? { ...d.hiddenLeaderboardUids } : {},
+        updatedAt: Number(d?.updatedAt) || 0
+      };
+    }
+  } catch {}
+  return local;
+}
+
+export async function setPlayerAccountBlocked(uid, { blocked = true, pseudo = "", reason = "" } = {}) {
+  const cleanUid = String(uid || "").trim();
+  if (!cleanUid) return loadAccountStatuses();
+  const current = await readLatestAccountStatusesFromCloud();
+  const nextBlocked = { ...current.blockedUids };
+  if (blocked) {
+    nextBlocked[cleanUid] = {
+      pseudo: String(pseudo || "Pèlerin").replace(/[<>]/g, "").trim().slice(0, 40),
+      reason: String(reason || "Compte temporairement suspendu par l'administration de l'église.").replace(/[<>]/g, "").trim().slice(0, 200),
+      blockedAt: Date.now()
+    };
+  } else {
+    delete nextBlocked[cleanUid];
+  }
+  return persistAccountStatuses(
+    { ...current, blockedUids: nextBlocked },
+    blocked ? "Blocage compte joueur" : "Déblocage compte joueur",
+    `${pseudo || cleanUid}${blocked && reason ? ` — ${reason}` : ""}`
+  );
+}
+
+export async function setPlayerLeaderboardHidden(uid, { hidden = true, pseudo = "" } = {}) {
+  const cleanUid = String(uid || "").trim();
+  if (!cleanUid) return loadAccountStatuses();
+  const current = await readLatestAccountStatusesFromCloud();
+  const nextHidden = { ...current.hiddenLeaderboardUids };
+  if (hidden) {
+    nextHidden[cleanUid] = true;
+  } else {
+    delete nextHidden[cleanUid];
+  }
+  return persistAccountStatuses(
+    { ...current, hiddenLeaderboardUids: nextHidden },
+    hidden ? "Masquage joueur du classement" : "Affichage joueur au classement",
+    pseudo || cleanUid
+  );
+}
+
 export async function deleteCommunityPrayerAdmin(prayerId) {
   const { db, auth } = getFirebaseServices();
   if (db && auth?.currentUser?.uid && prayerId) {
@@ -902,6 +1013,9 @@ const DEFAULT_SYSTEM_FLAGS = {
   maintenanceMode: false,
   maintenanceMessage: "Maintenance spirituelle ou mise à jour en cours — vos données restent en sécurité.",
   prayersEnabled: true,
+  showPrayerWall: true,
+  showLeaderboard: true,
+  showChurchGroups: true,
   duelsEnabled: true,
   dailyChallengeEnabled: true,
   guestLimitsEnabled: true,
@@ -928,6 +1042,9 @@ export async function saveSystemFlags(flags = {}) {
     maintenanceMode: Boolean(flags.maintenanceMode),
     maintenanceMessage: String(flags.maintenanceMessage || DEFAULT_SYSTEM_FLAGS.maintenanceMessage).slice(0, 220),
     prayersEnabled: flags.prayersEnabled !== false,
+    showPrayerWall: flags.showPrayerWall !== false,
+    showLeaderboard: flags.showLeaderboard !== false,
+    showChurchGroups: flags.showChurchGroups !== false,
     duelsEnabled: flags.duelsEnabled !== false,
     dailyChallengeEnabled: flags.dailyChallengeEnabled !== false,
     guestLimitsEnabled: flags.guestLimitsEnabled !== false,
@@ -961,6 +1078,7 @@ export function buildFullAdminBackupPayload(extraState = {}) {
     customBibleContents: loadCustomBibleContents(),
     gamesConfig: loadGamesAdminConfig(),
     appIdentity: loadAppIdentity(),
+    accountStatuses: loadAccountStatuses(),
     blessingsConfig: loadBlessingsConfig(),
     dynamicBlacklist: loadDynamicBlacklist(),
     adminTeam: loadAdminTeam(),
@@ -1257,6 +1375,7 @@ export async function hydrateAdminConfigsFromCloud(dbOverride = null) {
   const fallback = {
     gamesConfig: loadGamesAdminConfig(),
     appIdentity: loadAppIdentity(),
+    accountStatuses: loadAccountStatuses(),
     blessingsConfig: loadBlessingsConfig(),
     weeklySpiritualConfig: loadWeeklySpiritualConfig(),
     systemFlags: loadSystemFlags(),
@@ -1271,6 +1390,7 @@ export async function hydrateAdminConfigsFromCloud(dbOverride = null) {
   const [
     jeuxRes,
     identiteRes,
+    statutsRes,
     benedictionsRes,
     hebdoRes,
     systemeRes,
@@ -1281,6 +1401,7 @@ export async function hydrateAdminConfigsFromCloud(dbOverride = null) {
   ] = await Promise.allSettled([
     getDoc(doc(db, "config_eglise", "jeux")),
     getDoc(doc(db, "config_eglise", "identite")),
+    getDoc(doc(db, "config_eglise", "comptes_statuts")),
     getDoc(doc(db, "config_eglise", "benedictions")),
     getDoc(doc(db, "config_eglise", "hebdo")),
     getDoc(doc(db, "config_eglise", "systeme")),
@@ -1304,6 +1425,16 @@ export async function hydrateAdminConfigsFromCloud(dbOverride = null) {
 
   if (identiteRes.status === "fulfilled" && identiteRes.value?.exists?.()) {
     writeJsonStore(APP_IDENTITY_STORAGE_KEY, sanitizeAppIdentity({ ...DEFAULT_APP_IDENTITY, ...identiteRes.value.data() }));
+    hydrated = true;
+  }
+
+  if (statutsRes.status === "fulfilled" && statutsRes.value?.exists?.()) {
+    const d = statutsRes.value.data();
+    writeJsonStore(ACCOUNT_STATUSES_KEY, {
+      blockedUids: d?.blockedUids && typeof d.blockedUids === "object" ? d.blockedUids : {},
+      hiddenLeaderboardUids: d?.hiddenLeaderboardUids && typeof d.hiddenLeaderboardUids === "object" ? d.hiddenLeaderboardUids : {},
+      updatedAt: Number(d?.updatedAt) || Date.now()
+    });
     hydrated = true;
   }
 
@@ -1365,6 +1496,7 @@ export async function hydrateAdminConfigsFromCloud(dbOverride = null) {
   return {
     gamesConfig: loadGamesAdminConfig(),
     appIdentity: loadAppIdentity(),
+    accountStatuses: loadAccountStatuses(),
     blessingsConfig: loadBlessingsConfig(),
     weeklySpiritualConfig: loadWeeklySpiritualConfig(),
     systemFlags: loadSystemFlags(),

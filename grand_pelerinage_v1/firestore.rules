@@ -31,6 +31,13 @@ service cloud.firestore {
       );
     }
 
+    function isNotBlocked() {
+      return signedIn() && (
+        !exists(/databases/$(database)/documents/config_eglise/comptes_statuts)
+        || !(request.auth.uid in get(/databases/$(database)/documents/config_eglise/comptes_statuts).data.get('blockedUids', {}))
+      );
+    }
+
     function stageCountOk(n) {
       return n is int && n >= 0 && n <= 400;
     }
@@ -80,7 +87,7 @@ service cloud.firestore {
     match /pelerins/{uid} {
       allow read: if request.auth != null && request.auth.uid == uid;
 
-      allow create, update: if request.auth != null
+      allow create, update: if isNotBlocked()
                             && request.auth.uid == uid
                             && !('email' in request.resource.data)
                             && !('telephone' in request.resource.data)
@@ -111,26 +118,28 @@ service cloud.firestore {
 
     match /classement_pelerins/{uid} {
       allow read: if true;
-      allow create, update: if request.auth != null
-                            && request.auth.uid == uid
-                            && request.resource.data.pseudo is string
-                            && request.resource.data.pseudo.size() >= 2
-                            && request.resource.data.pseudo.size() <= 30
-                            && request.resource.data.stagesValidees is int
-                            && scoreWithinCeiling(
-                              request.resource.data.xp,
-                              request.resource.data.pearls,
-                              request.resource.data.stagesValidees
-                            )
-                            && !('email' in request.resource.data)
-                            && !('telephone' in request.resource.data)
-                            && !('phone' in request.resource.data);
+      allow create, update: if isAdmin() || (
+                              isNotBlocked()
+                              && request.auth.uid == uid
+                              && request.resource.data.pseudo is string
+                              && request.resource.data.pseudo.size() >= 2
+                              && request.resource.data.pseudo.size() <= 30
+                              && request.resource.data.stagesValidees is int
+                              && scoreWithinCeiling(
+                                request.resource.data.xp,
+                                request.resource.data.pearls,
+                                request.resource.data.stagesValidees
+                              )
+                              && !('email' in request.resource.data)
+                              && !('telephone' in request.resource.data)
+                              && !('phone' in request.resource.data)
+                            );
       allow delete: if (request.auth != null && request.auth.uid == uid) || isAdmin();
     }
 
     match /prieres/{prayerId} {
       allow read: if true;
-      allow create: if request.auth != null
+      allow create: if isNotBlocked()
                     && request.resource.data.auteurId == request.auth.uid
                     && request.resource.data.texte is string
                     && request.resource.data.texte.size() >= 5

@@ -8493,3 +8493,213 @@ body.night-mode .church-info-motto {
   border-left-color: #34d399;
   color: #a7f3d0;
 }
+
+/* PROFIL CONNECTÉ COMPLET & SÉCURITÉ MOT DE PASSE */
+.profile-details-stack {
+  display: grid;
+  gap: 18px;
+  margin: 20px 0;
+}
+
+.profile-details-card {
+  padding: 22px;
+}
+
+.profile-account-meta {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  margin-bottom: 12px;
+}
+
+.profile-account-meta small {
+  display: block;
+  font-size: 11px;
+  color: var(--muted, #64748b);
+  margin-bottom: 2px;
+}
+
+.profile-account-meta strong {
+  font-size: 13px;
+  color: var(--text, #0f172a);
+  word-break: break-word;
+}
+
+.profile-avatar-picker {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 6px;
+}
+
+.profile-avatar-choice {
+  width: 40px;
+  height: 40px;
+  border-radius: 12px;
+  border: 1.5px solid var(--border, #cbd5e1);
+  background: var(--surface, #ffffff);
+  font-size: 20px;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: transform 0.14s ease, border-color 0.14s ease, background 0.14s ease;
+}
+
+.profile-avatar-choice:hover {
+  transform: translateY(-1px);
+  border-color: #159447;
+}
+
+.profile-avatar-choice.active {
+  border-color: #159447;
+  background: #ecfdf5;
+  box-shadow: 0 0 0 2px rgba(21, 148, 71, 0.2);
+}
+
+.profile-form-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
+  gap: 12px;
+}
+
+.profile-field-block {
+  display: grid;
+  gap: 5px;
+}
+
+.profile-field-label {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--text, #1e293b);
+}
+
+.profile-field-block input,
+.profile-field-block select,
+.profile-field-block textarea {
+  width: 100%;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--border, #cbd5e1);
+  background: var(--surface, #ffffff);
+  color: var(--text, #0f172a);
+  font-size: 13.5px;
+  font-family: inherit;
+}
+
+body.night-mode .profile-account-meta {
+  background: #0a1b2e;
+  border-color: #1f4269;
+}
+
+body.night-mode .profile-avatar-choice {
+  background: #0d2138;
+  border-color: #1f4269;
+}
+
+body.night-mode .profile-avatar-choice.active {
+  background: rgba(16, 185, 129, 0.2);
+  border-color: #34d399;
+}
+
+body.night-mode .profile-field-block input,
+body.night-mode .profile-field-block select,
+body.night-mode .profile-field-block textarea {
+  background: #0a1b2e;
+  border-color: #214873;
+  color: #f1f5f9;
+}
+
+/* LANDING PAGE V2.1 — CHIFFRES CLÉS & VITRINE PACK VÉRITÉ */
+.landing-stats-strip {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+  width: 100%;
+  max-width: 700px;
+  margin: 0 auto 24px;
+}
+
+.landing-stat-pill {
+  background: rgba(255, 255, 255, 0.9);
+  border: 1px solid rgba(203, 213, 225, 0.85);
+  border-radius: 14px;
+  padding: 12px 10px;
+  text-align: center;
+  box-shadow: 0 4px 12px rgba(15, 23, 42, 0.04);
+}
+
+.landing-stat-pill strong {
+  display: block;
+  font-size: 20px;
+  font-weight: 900;
+  color: #073763;
+}
+
+.landing-stat-pill span {
+  display: block;
+  font-size: 11.5px;
+  color: #475569;
+  font-weight: 600;
+  margin-top: 2px;
+}
+
+.landing-truth-showcase {
+  background: linear-gradient(135deg, rgba(236, 253, 245, 0.9), rgba(239, 246, 255, 0.9));
+  border: 1px solid rgba(186, 230, 253, 0.9);
+  border-radius: 22px;
+  padding: 26px 22px;
+}
+
+.landing-truth-chips {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 10px;
+  margin-top: 16px;
+}
+
+.landing-truth-chips span {
+  padding: 8px 14px;
+  border-radius: 999px;
+  background: #ffffff;
+  border: 1px solid #cbd5e1;
+  font-size: 13px;
+  font-weight: 700;
+  color: #0f172a;
+  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.05);
+}
+
+body.night-mode .landing-stat-pill {
+  background: rgba(13, 33, 56, 0.88);
+  border-color: rgba(56, 189, 248, 0.25);
+}
+
+body.night-mode .landing-stat-pill strong {
+  color: #7dd3fc;
+}
+
+body.night-mode .landing-stat-pill span {
+  color: #cbd5e1;
+}
+
+body.night-mode .landing-truth-showcase {
+  background: linear-gradient(135deg, rgba(12, 42, 34, 0.82), rgba(13, 33, 56, 0.88));
+  border-color: rgba(56, 189, 248, 0.25);
+}
+
+body.night-mode .landing-truth-chips span {
+  background: #0d2138;
+  border-color: #214873;
+  color: #f1f5f9;
+}
+
+@media (max-width: 640px) {
+  .landing-stats-strip {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}

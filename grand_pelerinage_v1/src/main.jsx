@@ -20,6 +20,7 @@ const AuthModal = lazy(() => import("./components/AuthModal").then((m) => ({ def
 const InviteShareModal = lazy(() => import("./components/InviteShareModal"));
 const BlessingShareModal = lazy(() => import("./components/BlessingShareModal"));
 const ChurchInfoModal = lazy(() => import("./components/ChurchInfoModal"));
+const ConnectedProfileDetailsCard = lazy(() => import("./components/ConnectedProfileDetailsCard"));
 const InfiniteArenaModal = lazy(() => import("./components/InfiniteArenaModal").then((m) => ({ default: m.InfiniteArenaModal })));
 const Bible66BooksModal = lazy(() => import("./components/Bible66BooksModal").then((m) => ({ default: m.Bible66BooksModal })));
 const GamesHubView = lazy(() => import("./features/games/GamesHubView"));
@@ -92,6 +93,7 @@ import {
   isRouteAdmin,
   loadSystemFlags,
   loadAppIdentity,
+  loadAccountStatuses,
   loadWeeklySpiritualConfig,
   loadBlessingsConfig,
   loadGamesAdminConfig,
@@ -336,8 +338,10 @@ function App() {
 
   // Fraternité, Mur de Prières & Classement
   const [leaderboard, setLeaderboard] = useState([]);
-  const [communityPrayers, setCommunityPrayers] = useState(INITIAL_COMMUNITY_PRAYERS);
+  const [communityPrayers, setCommunityPrayers] = useState([]);
   const [newPrayerText, setNewPrayerText] = useState("");
+  const [accountStatuses, setAccountStatuses] = useState(() => loadAccountStatuses());
+  const [blockedAccountNotice, setBlockedAccountNotice] = useState(null);
 
   // Système Leitner (Mémorisation du Cœur & Répétition Espacée)
   const [leitnerModalOpen, setLeitnerModalOpen] = useState(false);
@@ -408,8 +412,29 @@ function App() {
       setBlessingsAdminConfig(hydrated.blessingsConfig);
       setSystemFlags(hydrated.systemFlags);
       if (hydrated.appIdentity) setAppIdentity(hydrated.appIdentity);
+      if (hydrated.accountStatuses) {
+        setAccountStatuses(hydrated.accountStatuses);
+        fetchClassementFraternel().then(setLeaderboard);
+      }
     });
   }, []);
+
+  // Application immédiate du blocage de compte décidé par l'administrateur dans /admin
+  useEffect(() => {
+    if (!user || user.isAnonymous) return;
+    const blockedEntry = accountStatuses?.blockedUids?.[user.uid];
+    if (!blockedEntry) return;
+    setBlockedAccountNotice({
+      pseudo: blockedEntry.pseudo || displayProfileName,
+      reason: blockedEntry.reason || "Ce compte a été temporairement suspendu par l'administration de l'église."
+    });
+    logoutPelerin();
+    clearSharedSessionStorage({ keepGuestQuota: true });
+    setUser(null);
+    setProfileName(GUEST_DEFAULT_NAME);
+    setSaved(migratePelerinProfileV2({}));
+    setTab("Accueil");
+  }, [user, accountStatuses]);
 
   useEffect(() => {
     if (typeof document !== "undefined" && appIdentity?.appName) {
@@ -669,9 +694,7 @@ function App() {
     fetchClassementFraternel().then(setLeaderboard);
 
     fetchCommunityPrayers().then((prayers) => {
-      if (prayers && prayers.length > 0) {
-        setCommunityPrayers(prayers);
-      }
+      setCommunityPrayers(Array.isArray(prayers) ? prayers : []);
     });
 
     return () => {
@@ -723,7 +746,7 @@ function App() {
       pearls,
       streak,
       saved,
-      avatar: "🌿"
+      avatar: (!currentlyGuest && saved?.profileDetails?.avatar) || "🌿"
     };
     persistSessionProfileLocal({
       uid: user?.uid,
@@ -773,8 +796,14 @@ function App() {
 
   const handleLogout = async () => {
     profileHydratedRef.current = false;
+    const prevUid = user?.uid;
     await logoutPelerin();
     clearSharedSessionStorage({ keepGuestQuota: true });
+    if (prevUid) {
+      try {
+        localStorage.removeItem("pelerinage_profile_" + prevUid);
+      } catch {}
+    }
     setUser(null);
     setFirebaseStatus("guest");
     setProfileName(GUEST_DEFAULT_NAME);
@@ -2110,7 +2139,7 @@ function App() {
             )}
 
             <button className="profile-chip hide-mobile" onClick={() => setTab("Profil")}>
-              <span className="avatar">🌿</span>
+              <span className="avatar">{(!isGuest && saved?.profileDetails?.avatar) || "🌿"}</span>
               <span>
                 {displayProfileName}
                 <small>{isGuest ? "Mode Invité" : `Niveau ${completedStages.length >= 4 ? 2 : 1}`}</small>
@@ -2119,6 +2148,21 @@ function App() {
             </button>
           </div>
         </header>
+
+        {/* BANDEAU COMPTE SUSPENDU PAR L'ADMINISTRATION */}
+        {blockedAccountNotice && (
+          <div className="callout" role="alert" style={{ margin: "12px 20px 0", borderColor: "#dc2626", background: "rgba(239,68,68,0.08)" }}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 10, flexWrap: "wrap" }}>
+              <div>
+                <strong style={{ color: "#b91c1c" }}>🚫 Accès au compte temporairement suspendu</strong>
+                <p style={{ margin: "4px 0 0", fontSize: 13 }}>{blockedAccountNotice.reason}</p>
+              </div>
+              <button type="button" className="secondary-button" style={{ padding: "6px 10px", fontSize: 12 }} onClick={() => setBlockedAccountNotice(null)}>
+                Fermer
+              </button>
+            </div>
+          </div>
+        )}
 
         {/* BANDEAU DISCRET MODE DÉCOUVERTE INVITÉ */}
         {guestDiscoverySummary && (
@@ -3544,25 +3588,28 @@ function App() {
               <p>Marcher ensemble, prier les uns pour les autres et s'édifier mutuellement.</p>
             </div>
 
-            <Suspense fallback={<div className="card" style={{ padding: 18 }}>Chargement de la communauté…</div>}>
-              <CommunityGroupsV2
-                pelerinName={displayProfileName}
-                uid={user?.uid}
-                xp={xp}
-                pearls={pearls}
-                completedStagesCount={completedStages.length}
-                memorizedCount={memorizationStats.discoveredCount}
-                churchGroup={churchGroupState}
-                leaderboard={leaderboard}
-                onGroupUpdated={(g) => setChurchGroupState(g)}
-                onToast={notify}
-                isGuest={isGuest}
-                guestPolicy={guestPolicy}
-                onRequireAuth={openGuestGate}
-              />
-            </Suspense>
+            {systemFlags.showChurchGroups !== false && (
+              <Suspense fallback={<div className="card" style={{ padding: 18 }}>Chargement de la communauté…</div>}>
+                <CommunityGroupsV2
+                  pelerinName={displayProfileName}
+                  uid={user?.uid}
+                  xp={xp}
+                  pearls={pearls}
+                  completedStagesCount={completedStages.length}
+                  memorizedCount={memorizationStats.discoveredCount}
+                  churchGroup={churchGroupState}
+                  leaderboard={systemFlags.showLeaderboard === false ? [] : leaderboard}
+                  onGroupUpdated={(g) => setChurchGroupState(g)}
+                  onToast={notify}
+                  isGuest={isGuest}
+                  guestPolicy={guestPolicy}
+                  onRequireAuth={openGuestGate}
+                />
+              </Suspense>
+            )}
 
             {/* LE MUR DE PRIÈRES FRATERNELLES */}
+            {systemFlags.showPrayerWall !== false && (
             <div style={{ margin: "28px 0" }}>
               <div className="section-heading">
                 <div>
@@ -3587,8 +3634,8 @@ function App() {
               ) : (
                 <div className="prayer-composer">
                   <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
-                    <span className="avatar">🌿</span>
-                    <b style={{ fontSize: "13px" }}>{profileName}</b>
+                    <span className="avatar">{(!isGuest && saved?.profileDetails?.avatar) || "🌿"}</span>
+                    <b style={{ fontSize: "13px" }}>{displayProfileName}</b>
                     <small style={{ color: "var(--muted)", marginLeft: "auto" }}>Déposer une intention</small>
                   </div>
                   <textarea
@@ -3605,7 +3652,12 @@ function App() {
               )}
 
               <div className="prayers-list">
-                {communityPrayers.map((prayer) => (
+                {communityPrayers.length === 0 ? (
+                  <div className="callout" style={{ textAlign: "center", padding: "22px 16px" }}>
+                    <p style={{ margin: "0 0 4px", fontWeight: 700 }}>🕊️ Aucune intention déposée pour le moment</p>
+                    <small className="muted">Sois le premier à partager une prière ou une action de grâce avec la communauté !</small>
+                  </div>
+                ) : communityPrayers.map((prayer) => (
                   <div key={prayer.id} className="prayer-card">
                     <div className="prayer-header">
                       <div className="prayer-avatar">{prayer.avatar || "🕊️"}</div>
@@ -3634,9 +3686,11 @@ function App() {
                 ))}
               </div>
             </div>
+            )}
 
             <div className="fraternite-grid">
               {/* LE PODIUM BIENVEILLANT */}
+              {systemFlags.showLeaderboard !== false && (
               <div>
                 <div className="section-heading">
                   <div>
@@ -3646,47 +3700,59 @@ function App() {
                   <span style={{ fontSize: "12px", color: "var(--muted)" }}>Mis à jour en temps réel</span>
                 </div>
 
-                <div className="podium-container">
-                  {leaderboard.slice(0, 3).map((item, idx) => {
-                    const rankClass = idx === 0 ? "first" : idx === 1 ? "second" : "third";
-                    const badgeClass = idx === 0 ? "gold" : idx === 1 ? "silver" : "bronze";
-                    const label = idx === 0 ? "1er" : idx === 1 ? "2e" : "3e";
+                {leaderboard.length === 0 ? (
+                  <div className="callout" style={{ textAlign: "center", padding: "22px 16px" }}>
+                    <p style={{ margin: "0 0 4px", fontWeight: 700 }}>🏆 Le podium attend les premiers pèlerins inscrits</p>
+                    <small className="muted">Connecte-toi et accomplis des étapes pour apparaître dans le classement réel de l'église.</small>
+                  </div>
+                ) : (
+                  <>
+                    <div className="podium-container">
+                      {leaderboard.slice(0, 3).map((item, idx) => {
+                        const rankClass = idx === 0 ? "first" : idx === 1 ? "second" : "third";
+                        const badgeClass = idx === 0 ? "gold" : idx === 1 ? "silver" : "bronze";
+                        const label = idx === 0 ? "1er" : idx === 1 ? "2e" : "3e";
 
-                    return (
-                      <div key={item.id} className={`podium-card ${rankClass}`}>
-                        <span className={`podium-badge ${badgeClass}`}>{label}</span>
-                        <div className="podium-avatar">{item.avatar}</div>
-                        <div className="podium-name">{item.nom}</div>
-                        <div className="podium-points">{item.points} XP</div>
-                      </div>
-                    );
-                  })}
-                </div>
-
-                {/* LISTE DES AUTRES MARCHES */}
-                <div className="fraternite-rank-list">
-                  {leaderboard.slice(3).map((item, index) => (
-                    <div
-                      key={item.id}
-                      style={{
-                        display: "flex",
-                        alignItems: "center",
-                        gap: "12px",
-                        padding: "10px 0",
-                        borderBottom: index < leaderboard.slice(3).length - 1 ? "1px solid var(--line)" : "none"
-                      }}
-                    >
-                      <b style={{ width: "24px", color: "var(--muted)", fontSize: "12px" }}>#{index + 4}</b>
-                      <span style={{ fontSize: "20px" }}>{item.avatar}</span>
-                      <div style={{ flex: 1 }}>
-                        <b className="fraternite-rank-name">{item.nom}</b>
-                        <small style={{ color: "var(--muted)", fontSize: "11px" }}>{item.niveau}</small>
-                      </div>
-                      <b style={{ fontSize: "13px", color: "#0756a5" }}>{item.points} XP</b>
+                        return (
+                          <div key={item.id} className={`podium-card ${rankClass}`}>
+                            <span className={`podium-badge ${badgeClass}`}>{label}</span>
+                            <div className="podium-avatar">{item.avatar}</div>
+                            <div className="podium-name">{item.nom}</div>
+                            <div className="podium-points">{item.points} XP</div>
+                          </div>
+                        );
+                      })}
                     </div>
-                  ))}
-                </div>
+
+                    {/* LISTE DES AUTRES MARCHES */}
+                    {leaderboard.length > 3 && (
+                      <div className="fraternite-rank-list">
+                        {leaderboard.slice(3).map((item, index) => (
+                          <div
+                            key={item.id}
+                            style={{
+                              display: "flex",
+                              alignItems: "center",
+                              gap: "12px",
+                              padding: "10px 0",
+                              borderBottom: index < leaderboard.slice(3).length - 1 ? "1px solid var(--line)" : "none"
+                            }}
+                          >
+                            <b style={{ width: "24px", color: "var(--muted)", fontSize: "12px" }}>#{index + 4}</b>
+                            <span style={{ fontSize: "20px" }}>{item.avatar}</span>
+                            <div style={{ flex: 1 }}>
+                              <b className="fraternite-rank-name">{item.nom}</b>
+                              <small style={{ color: "var(--muted)", fontSize: "11px" }}>{item.niveau}</small>
+                            </div>
+                            <b style={{ fontSize: "13px", color: "#0756a5" }}>{item.points} XP</b>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </>
+                )}
               </div>
+              )}
 
               {/* GENERATEUR DE CARTES DE BENEDICTION */}
               <div>
@@ -3737,7 +3803,7 @@ function App() {
 
             <div className="profile-layout">
               <div className="profile-card">
-                <div className="profile-avatar">🌿</div>
+                <div className="profile-avatar">{(!isGuest && saved?.profileDetails?.avatar) || "🌿"}</div>
                 <label htmlFor="pelerin-name" style={{ display: "block", fontSize: "12px", fontWeight: 700, marginBottom: "6px" }}>
                   Comment souhaites-tu être appelé·e ? (Nom unique garanti sans doublon)
                 </label>
@@ -3956,6 +4022,20 @@ function App() {
                 <b>Ta valeur ne se mesure pas en points ni en vitesse.</b> Ces étapes célèbrent simplement les moments précieux que tu consacres à Dieu.
               </span>
             </div>
+
+            {/* CHAMPS COMPLETS & SÉCURITÉ MOT DE PASSE DU PROFIL CONNECTÉ */}
+            {user && !user.isAnonymous && (
+              <Suspense fallback={null}>
+                <ConnectedProfileDetailsCard
+                  user={user}
+                  profileDetails={saved.profileDetails}
+                  onSaveDetails={(nextDetails) => {
+                    setSaved((prev) => ({ ...prev, profileDetails: nextDetails }));
+                  }}
+                  notify={notify}
+                />
+              </Suspense>
+            )}
 
             <Suspense fallback={null}>
               <PedagogicalAndAccessibilityCard

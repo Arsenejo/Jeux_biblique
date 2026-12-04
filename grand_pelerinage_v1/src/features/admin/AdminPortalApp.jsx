@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import { onAuthStateChanged } from "firebase/auth";
 import { BIBLE_66_BOOKS } from "../../data/bible66Books.js";
-import { getFirebaseServices } from "../../services/firebase.js";
+import { getFirebaseServices, fetchClassementFraternel } from "../../services/firebase.js";
 import { checkVapidPushReadiness } from "../../services/notificationsEngine.js";
 import { fetchCloudGroupsOverview } from "../../services/churchGroupCloud.js";
 import {
@@ -35,7 +35,12 @@ import {
   addCustomBibleContent,
   deleteCustomBibleContent,
   approveCommunityPrayer,
+  toggleCommunityPrayerVisibility,
+  fetchAllPrayersForAdmin,
   deleteCommunityPrayerAdmin,
+  loadAccountStatuses,
+  setPlayerAccountBlocked,
+  setPlayerLeaderboardHidden,
   loadDynamicBlacklist,
   saveDynamicBlacklist,
   fetchRegisteredPseudos,
@@ -162,6 +167,8 @@ export default function AdminPortalApp({
   const [blacklistInput, setBlacklistInput] = useState(() => loadDynamicBlacklist().join(", "));
 
   const [localLeaderboard, setLocalLeaderboard] = useState(leaderboard);
+  const [accountStatuses, setAccountStatuses] = useState(() => loadAccountStatuses());
+  const [blockReasonInput, setBlockReasonInput] = useState("Non-respect de la charte fraternelle — contactez le secrétariat de l'église.");
   const [defiJeanBoard, setDefiJeanBoard] = useState([]);
   const [registeredPseudos, setRegisteredPseudos] = useState([]);
   const [cloudGroups, setCloudGroups] = useState([]);
@@ -308,13 +315,15 @@ export default function AdminPortalApp({
   };
 
   const refreshCloudCollections = useCallback(async () => {
-    const [hydrated, pseudos, jeanLb, grps, team, logs] = await Promise.all([
+    const [hydrated, pseudos, jeanLb, grps, team, logs, allPrayers, fullBoard] = await Promise.all([
       hydrateAdminConfigsFromCloud(),
       fetchRegisteredPseudos(),
       fetchDefiJeanLeaderboard(),
       fetchCloudGroupsOverview(),
       fetchAdminTeamFromCloud(),
-      fetchAdminAuditLogsFromCloud()
+      fetchAdminAuditLogsFromCloud(),
+      fetchAllPrayersForAdmin(),
+      fetchClassementFraternel({ includeHidden: true })
     ]);
     if (hydrated) {
       setAnnouncements(hydrated.announcements || []);
@@ -324,9 +333,12 @@ export default function AdminPortalApp({
       setBlacklistInput((hydrated.blacklist || []).join(", "));
       setSystemFlags(hydrated.systemFlags);
       if (hydrated.appIdentity) setAppIdentity(hydrated.appIdentity);
+      if (hydrated.accountStatuses) setAccountStatuses(hydrated.accountStatuses);
       setGamesConfig(hydrated.gamesConfig);
       setBlessingsConfig(hydrated.blessingsConfig);
     }
+    if (Array.isArray(allPrayers)) setLocalPrayers(allPrayers);
+    if (Array.isArray(fullBoard)) setLocalLeaderboard(fullBoard);
     if (Array.isArray(pseudos)) setRegisteredPseudos(pseudos);
     if (Array.isArray(jeanLb)) setDefiJeanBoard(jeanLb);
     if (Array.isArray(grps)) setCloudGroups(grps);
@@ -777,45 +789,67 @@ export default function AdminPortalApp({
               </div>
 
               <div className="card">
-                <h3 style={{ marginTop: 0 }}>🕊️ Mur de Prières ({localPrayers.length})</h3>
-                <div style={{ display: "grid", gap: 8 }}>
-                  {[...localPrayers]
-                    .sort((a, b) => (b.signaux || 0) - (a.signaux || 0))
-                    .map((p) => (
-                      <div key={p.id} className="card" style={{ padding: 10, display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8 }}>
-                        <div style={{ flex: 1, minWidth: "min(100%, 200px)" }}>
-                          <strong>{p.auteur}</strong> {p.signaux > 0 && <span className="badge" style={{ background: "#fee2e2", color: "#991b1b" }}>⚠️ {p.signaux} signal(s)</span>}
-                          <p className="muted" style={{ margin: "4px 0 0", fontSize: 13 }}>{p.texte}</p>
-                        </div>
-                        <div style={{ display: "flex", gap: 6 }}>
-                          {p.signaux > 0 && (
+                <h3 style={{ marginTop: 0 }}>🕊️ Mur de Prières — Visibilité & Modération ({localPrayers.length})</h3>
+                {localPrayers.length === 0 ? (
+                  <p className="muted" style={{ margin: 0 }}>Aucune prière enregistrée dans la base commune pour le moment.</p>
+                ) : (
+                  <div style={{ display: "grid", gap: 8 }}>
+                    {[...localPrayers]
+                      .sort((a, b) => (b.signaux || 0) - (a.signaux || 0))
+                      .map((p) => (
+                        <div key={p.id} className="card" style={{ padding: 10, display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8, opacity: p.masque ? 0.72 : 1 }}>
+                          <div style={{ flex: 1, minWidth: "min(100%, 200px)" }}>
+                            <strong>{p.auteur}</strong>{" "}
+                            {p.masque ? (
+                              <span className="badge" style={{ background: "#f1f5f9", color: "#475569" }}>🙈 Masquée</span>
+                            ) : (
+                              <span className="badge" style={{ background: "#dcfce7", color: "#15803d" }}>👁️ Visible</span>
+                            )}{" "}
+                            {p.signaux > 0 && <span className="badge" style={{ background: "#fee2e2", color: "#991b1b" }}>⚠️ {p.signaux} signal(s)</span>}
+                            <p className="muted" style={{ margin: "4px 0 0", fontSize: 13 }}>{p.texte}</p>
+                          </div>
+                          <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
                             <button
                               type="button"
                               className="btn secondary small"
                               onClick={async () => {
-                                await approveCommunityPrayer(p.id);
-                                setLocalPrayers((prev) => prev.map((x) => (x.id === p.id ? { ...x, signaux: 0, masque: false } : x)));
-                                showMsg("✅ Prière approuvée.");
+                                const nextHidden = !p.masque;
+                                await toggleCommunityPrayerVisibility(p.id, nextHidden);
+                                setLocalPrayers((prev) => prev.map((x) => (x.id === p.id ? { ...x, masque: nextHidden } : x)));
+                                showMsg(nextHidden ? "🙈 Prière masquée pour les utilisateurs." : "👁️ Prière rendue visible sur le Mur.");
                               }}
                             >
-                              Approuver
+                              {p.masque ? "👁️ Afficher" : "🙈 Masquer"}
                             </button>
-                          )}
-                          <button
-                            type="button"
-                            className="btn secondary small"
-                            onClick={async () => {
-                              await deleteCommunityPrayerAdmin(p.id);
-                              setLocalPrayers((prev) => prev.filter((x) => x.id !== p.id));
-                              showMsg("🗑️ Prière supprimée.");
-                            }}
-                          >
-                            Supprimer
-                          </button>
+                            {p.signaux > 0 && (
+                              <button
+                                type="button"
+                                className="btn secondary small"
+                                onClick={async () => {
+                                  await approveCommunityPrayer(p.id);
+                                  setLocalPrayers((prev) => prev.map((x) => (x.id === p.id ? { ...x, signaux: 0, masque: false } : x)));
+                                  showMsg("✅ Prière approuvée.");
+                                }}
+                              >
+                                Approuver
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              className="btn secondary small"
+                              onClick={async () => {
+                                await deleteCommunityPrayerAdmin(p.id);
+                                setLocalPrayers((prev) => prev.filter((x) => x.id !== p.id));
+                                showMsg("🗑️ Prière supprimée.");
+                              }}
+                            >
+                              Supprimer
+                            </button>
+                          </div>
                         </div>
-                      </div>
-                    ))}
-                </div>
+                      ))}
+                  </div>
+                )}
               </div>
             </div>
           )}
@@ -823,32 +857,114 @@ export default function AdminPortalApp({
           {canView("users") && (
             <div style={{ display: "grid", gap: 14 }}>
               <div className="card">
-                <h3 style={{ marginTop: 0 }}>🏆 Classement Grand Pèlerinage ({localLeaderboard.length})</h3>
-                <div style={{ display: "grid", gap: 6 }}>
-                  {localLeaderboard.map((u, idx) => {
-                    const entryUid = u.uid || (u.id && !["1", "2", "3", "4", "5"].includes(String(u.id)) ? u.id : null);
-                    const entryXp = Number(u.xp ?? u.points) || 0;
-                    return (
-                      <div key={entryUid || u.id || idx} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8, padding: "6px 8px", borderRadius: 8, background: "rgba(148,163,184,0.08)" }}>
-                        <span><strong>#{idx + 1}</strong> {u.nom || u.pseudo} — {entryXp} XP</span>
-                        {entryUid && (
-                          <button
-                            type="button"
-                            className="btn secondary small"
-                            onClick={async () => {
-                              await removeLeaderboardEntry("classement_pelerins", entryUid);
-                              setLocalLeaderboard((prev) => prev.filter((x) => (x.uid || x.id) !== entryUid));
-                              showMsg("🗑️ Entrée retirée du classement.");
-                            }}
-                          >
-                            Retirer
-                          </button>
-                        )}
-                      </div>
-                    );
-                  })}
-                </div>
+                <h3 style={{ marginTop: 0 }}>🛡️ Contrôle des Comptes Joueurs (Visibilité & Blocage)</h3>
+                <p className="muted" style={{ fontSize: 13, marginTop: 0 }}>
+                  Masque un profil du classement public sans le supprimer, ou bloque/débloque un compte en un clic (motif communiqué à l'utilisateur).
+                </p>
+                <label style={{ display: "grid", gap: 4, fontSize: 12.5, fontWeight: 700, marginBottom: 12 }}>
+                  <span>Motif par défaut en cas de blocage de compte</span>
+                  <input
+                    className="v2-text-input"
+                    value={blockReasonInput}
+                    onChange={(e) => setBlockReasonInput(e.target.value)}
+                    maxLength={200}
+                  />
+                </label>
+
+                <h4 style={{ margin: "0 0 8px" }}>🏆 Comptes & Classement Grand Pèlerinage ({localLeaderboard.length})</h4>
+                {localLeaderboard.length === 0 ? (
+                  <p className="muted" style={{ margin: 0 }}>Aucun joueur inscrit dans le classement réel pour le moment.</p>
+                ) : (
+                  <div style={{ display: "grid", gap: 8 }}>
+                    {localLeaderboard.map((u, idx) => {
+                      const entryUid = u.uid || u.id || null;
+                      const entryName = u.nom || u.pseudo || "Pèlerin";
+                      const entryXp = Number(u.xp ?? u.points) || 0;
+                      const isBlocked = Boolean(entryUid && accountStatuses.blockedUids?.[entryUid]);
+                      const isHidden = Boolean(entryUid && accountStatuses.hiddenLeaderboardUids?.[entryUid]);
+                      return (
+                        <div key={entryUid || idx} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8, padding: "8px 10px", borderRadius: 10, background: isBlocked ? "rgba(239,68,68,0.10)" : "rgba(148,163,184,0.08)" }}>
+                          <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                            <strong>#{idx + 1}</strong>
+                            <span>{u.avatar || "🌿"} <strong>{entryName}</strong> — {entryXp} XP</span>
+                            {isBlocked && <span className="badge" style={{ background: "#fee2e2", color: "#991b1b" }}>🚫 Bloqué</span>}
+                            {isHidden && <span className="badge" style={{ background: "#f1f5f9", color: "#475569" }}>🙈 Masqué</span>}
+                          </div>
+                          {entryUid && (
+                            <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                              <button
+                                type="button"
+                                className="btn secondary small"
+                                onClick={async () => {
+                                  const next = await setPlayerLeaderboardHidden(entryUid, { hidden: !isHidden, pseudo: entryName });
+                                  setAccountStatuses(next);
+                                  showMsg(!isHidden ? `🙈 ${entryName} masqué du classement.` : `👁️ ${entryName} réaffiché au classement.`);
+                                }}
+                              >
+                                {isHidden ? "👁️ Afficher" : "🙈 Masquer"}
+                              </button>
+                              <button
+                                type="button"
+                                className="btn secondary small"
+                                style={isBlocked ? { background: "#dcfce7", color: "#15803d" } : { background: "#fee2e2", color: "#991b1b" }}
+                                onClick={async () => {
+                                  const next = await setPlayerAccountBlocked(entryUid, {
+                                    blocked: !isBlocked,
+                                    pseudo: entryName,
+                                    reason: blockReasonInput
+                                  });
+                                  setAccountStatuses(next);
+                                  showMsg(!isBlocked ? `🚫 Compte ${entryName} bloqué.` : `✅ Compte ${entryName} débloqué !`);
+                                }}
+                              >
+                                {isBlocked ? "✅ Débloquer" : "🚫 Bloquer"}
+                              </button>
+                              <button
+                                type="button"
+                                className="btn secondary small"
+                                onClick={async () => {
+                                  await removeLeaderboardEntry("classement_pelerins", entryUid);
+                                  setLocalLeaderboard((prev) => prev.filter((x) => (x.uid || x.id) !== entryUid));
+                                  showMsg("🗑️ Entrée retirée du classement.");
+                                }}
+                              >
+                                Retirer
+                              </button>
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
               </div>
+
+              {Object.keys(accountStatuses.blockedUids || {}).length > 0 && (
+                <div className="card" style={{ borderColor: "#fca5a5" }}>
+                  <h3 style={{ marginTop: 0 }}>🚫 Comptes Actuellement Bloqués ({Object.keys(accountStatuses.blockedUids).length})</h3>
+                  <div style={{ display: "grid", gap: 8 }}>
+                    {Object.entries(accountStatuses.blockedUids).map(([bUid, info]) => (
+                      <div key={bUid} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8, padding: "8px 10px", borderRadius: 10, background: "rgba(239,68,68,0.08)" }}>
+                        <div>
+                          <strong>{info?.pseudo || bUid.slice(0, 10)}</strong>
+                          <p className="muted" style={{ margin: "2px 0 0", fontSize: 12 }}>{info?.reason}</p>
+                        </div>
+                        <button
+                          type="button"
+                          className="btn primary small"
+                          onClick={async () => {
+                            const next = await setPlayerAccountBlocked(bUid, { blocked: false, pseudo: info?.pseudo });
+                            setAccountStatuses(next);
+                            showMsg(`✅ Compte ${info?.pseudo || bUid.slice(0, 8)} débloqué !`);
+                          }}
+                        >
+                          ✅ Débloquer ce compte
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
 
               <div className="card">
                 <h3 style={{ marginTop: 0 }}>📜 Classement Historique « Défi Jean » ({defiJeanBoard.length})</h3>
@@ -866,9 +982,34 @@ export default function AdminPortalApp({
                 <h3 style={{ marginTop: 0 }}>🔓 Pseudos Réservés ({registeredPseudos.length})</h3>
                 <div style={{ display: "grid", gap: 6 }}>
                   {registeredPseudos.length === 0 ? <p className="muted">Connectez Firebase en ligne pour gérer les pseudos réservés.</p> : registeredPseudos.map((ps) => (
-                    <div key={ps.id} style={{ display: "flex", justifyContent: "space-between", flexWrap: "wrap", gap: 8, padding: "6px 8px" }}>
-                      <span><strong>{ps.pseudoOriginal || ps.id}</strong> (<code>{ps.uid?.slice(0, 8)}...</code>)</span>
-                      <button type="button" className="btn secondary small" onClick={async () => { await releaseReservedPseudo(ps.id); setRegisteredPseudos((p) => p.filter((x) => x.id !== ps.id)); showMsg("🔓 Pseudo libéré."); }}>Libérer</button>
+                    <div key={ps.id} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8, padding: "6px 8px" }}>
+                      <span>
+                        <strong>{ps.pseudoOriginal || ps.id}</strong> (<code>{ps.uid?.slice(0, 8)}...</code>)
+                        {ps.uid && accountStatuses.blockedUids?.[ps.uid] && (
+                          <span className="badge" style={{ marginLeft: 6, background: "#fee2e2", color: "#991b1b" }}>🚫 Bloqué</span>
+                        )}
+                      </span>
+                      <div style={{ display: "flex", gap: 6 }}>
+                        {ps.uid && (
+                          <button
+                            type="button"
+                            className="btn secondary small"
+                            onClick={async () => {
+                              const already = Boolean(accountStatuses.blockedUids?.[ps.uid]);
+                              const next = await setPlayerAccountBlocked(ps.uid, {
+                                blocked: !already,
+                                pseudo: ps.pseudoOriginal || ps.id,
+                                reason: blockReasonInput
+                              });
+                              setAccountStatuses(next);
+                              showMsg(!already ? `🚫 Compte ${ps.pseudoOriginal || ps.id} bloqué.` : `✅ Compte ${ps.pseudoOriginal || ps.id} débloqué.`);
+                            }}
+                          >
+                            {accountStatuses.blockedUids?.[ps.uid] ? "✅ Débloquer" : "🚫 Bloquer"}
+                          </button>
+                        )}
+                        <button type="button" className="btn secondary small" onClick={async () => { await releaseReservedPseudo(ps.id); setRegisteredPseudos((p) => p.filter((x) => x.id !== ps.id)); showMsg("🔓 Pseudo libéré."); }}>Libérer</button>
+                      </div>
                     </div>
                   ))}
                 </div>
@@ -1272,6 +1413,18 @@ export default function AdminPortalApp({
                   <label style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
                     <span>🕊️ Autoriser les nouvelles publications sur le Mur de Prières</span>
                     <input type="checkbox" checked={systemFlags.prayersEnabled} onChange={(e) => setSystemFlags({ ...systemFlags, prayersEnabled: e.target.checked })} />
+                  </label>
+                  <label style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                    <span>👁️ Afficher le Mur de Prières dans Fraternité</span>
+                    <input type="checkbox" checked={systemFlags.showPrayerWall !== false} onChange={(e) => setSystemFlags({ ...systemFlags, showPrayerWall: e.target.checked })} />
+                  </label>
+                  <label style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                    <span>🏆 Afficher le Podium & Classement Fraternel</span>
+                    <input type="checkbox" checked={systemFlags.showLeaderboard !== false} onChange={(e) => setSystemFlags({ ...systemFlags, showLeaderboard: e.target.checked })} />
+                  </label>
+                  <label style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                    <span>⛪ Afficher les Groupes d'Église & Défis collectifs</span>
+                    <input type="checkbox" checked={systemFlags.showChurchGroups !== false} onChange={(e) => setSystemFlags({ ...systemFlags, showChurchGroups: e.target.checked })} />
                   </label>
                   <label style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
                     <span>🤝 Autoriser les Duels Bibliques</span>

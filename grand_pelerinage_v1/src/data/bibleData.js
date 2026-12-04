@@ -2080,30 +2080,5 @@ export const FRATERNAL_BLESSINGS = [
   }
 ];
 
-// PRIÈRES COMMUNAUTAIRES INITIALES POUR LE MUR DE PRIÈRES
-export const INITIAL_COMMUNITY_PRAYERS = [
-  {
-    id: "p1",
-    auteur: "Pasteur Marc",
-    avatar: "🕊️",
-    texte: "Seigneur, visite les malades de notre communauté et accorde-leur ta guérison et ton réconfort.",
-    date: "Aujourd'hui à 10:15",
-    soutiens: 14
-  },
-  {
-    id: "p2",
-    auteur: "Sarah (Maman pèlerine)",
-    avatar: "🌸",
-    texte: "Action de grâce pour la paix retrouvée dans mon foyer après des semaines difficiles. Dieu est fidèle !",
-    date: "Hier à 18:40",
-    soutiens: 23
-  },
-  {
-    id: "p3",
-    auteur: "Gabriel (Étudiant)",
-    avatar: "🎒",
-    texte: "Je prie pour mes examens à venir : que le Seigneur m'accorde sagesse, concentration et calme.",
-    date: "Hier à 14:20",
-    soutiens: 18
-  }
-];
+// PRIÈRES COMMUNAUTAIRES : aucune donnée fictive — uniquement les vraies prières Firestore de la communauté
+export const INITIAL_COMMUNITY_PRAYERS = [];

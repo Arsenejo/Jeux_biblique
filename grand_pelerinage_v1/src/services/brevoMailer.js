@@ -93,11 +93,17 @@ export async function sendBrevoEmail(payload) {
   }
 }
 
-export async function sendWelcomeEmail(toEmail, pilgrimName = "Pèlerin") {
+export async function sendWelcomeEmail(toEmail, pilgrimName = "Pèlerin", options = {}) {
+  const origin =
+    typeof window !== "undefined" && window.location?.origin
+      ? window.location.origin
+      : "https://jeux-eeag.vercel.app";
   return sendBrevoEmail({
     kind: "welcome",
     toEmail,
-    pilgrimName
+    pilgrimName,
+    authProvider: options?.authProvider || "password",
+    appUrl: options?.appUrl || origin
   });
 }
 

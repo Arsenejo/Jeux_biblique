@@ -22,6 +22,7 @@ export function AuthModal({ isOpen, onClose, onAuthSuccess, onPlayAsGuest, notif
   const [mode, setMode] = useState("login"); // "login" | "register" | "forgot"
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
   const [displayName, setDisplayName] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -78,6 +79,11 @@ export function AuthModal({ isOpen, onClose, onAuthSuccess, onPlayAsGuest, notif
       return;
     }
 
+    if (mode === "register" && confirmPassword && password !== confirmPassword) {
+      setError("Les deux mots de passe ne correspondent pas. Vérifie ta saisie.");
+      return;
+    }
+
     // Unicité stricte du nom du joueur à l'inscription
     if (mode === "register") {
       const cleanName = displayName.trim();
@@ -111,13 +117,17 @@ export function AuthModal({ isOpen, onClose, onAuthSuccess, onPlayAsGuest, notif
       } else if (mode === "register") {
         const res = await registerWithEmailPassword(cleanEmail, password, displayName);
         if (res?.user) {
-          if (notify) notify(`Bienvenue dans la famille des pèlerins, ${displayName.trim() || "Ami pèlerin"} 🌟`);
+          if (notify) {
+            notify(`Bienvenue, ${displayName.trim() || "Ami pèlerin"} 🌟 Un e-mail de bienvenue avec tes identifiants vient d'être envoyé à ${cleanEmail} ✉️`);
+          }
           if (onAuthSuccess) onAuthSuccess(res.user);
           onClose();
         }
       } else if (mode === "forgot") {
         await sendPelerinPasswordReset(cleanEmail);
-        setSuccessMsg("Un courriel de réinitialisation vous a été envoyé. Vérifiez votre boîte de réception.");
+        setSuccessMsg(
+          `Lien de réinitialisation envoyé à ${cleanEmail} ! Ouvre ta boîte de réception (et vérifie les spams / courriers indésirables), puis clique sur le lien pour définir un nouveau mot de passe.`
+        );
       }
     } catch (err) {
       setError(translateAuthError(err));
@@ -357,6 +367,37 @@ export function AuthModal({ isOpen, onClose, onAuthSuccess, onPlayAsGuest, notif
                 </button>
               </div>
             </div>
+          )}
+
+          {mode === "register" && (
+            <div className="auth-field-group">
+              <label htmlFor="auth-password-confirm" className="auth-field-label">
+                <span>Confirmer le mot de passe</span>
+              </label>
+              <div className="auth-input-wrapper">
+                <span className="auth-input-left-icon">
+                  <ShieldCheck size={18} />
+                </span>
+                <input
+                  id="auth-password-confirm"
+                  type={showPassword ? "text" : "password"}
+                  autoComplete="new-password"
+                  value={confirmPassword}
+                  onChange={(e) => setConfirmPassword(e.target.value)}
+                  placeholder="Répète ton mot de passe"
+                  className="auth-input-field"
+                />
+              </div>
+              <small className="muted" style={{ fontSize: 11.5, marginTop: 4, display: "block" }}>
+                ✉️ Tu recevras un courriel de bienvenue récapitulant tes identifiants de connexion.
+              </small>
+            </div>
+          )}
+
+          {mode === "forgot" && (
+            <p className="muted" style={{ fontSize: 12.5, margin: "0 0 6px", lineHeight: 1.5 }}>
+              Indique l'adresse e-mail utilisée lors de ton inscription. Tu recevras un lien sécurisé en français pour choisir un nouveau mot de passe.
+            </p>
           )}
 
           <button
