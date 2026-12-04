@@ -129,9 +129,11 @@ test("Sécurité & Unicité: Aucune simulation factice de session lors d'erreur 
   // Vérifie que isFirebaseCloudActive() est opérationnel avec la configuration
   assert.equal(isFirebaseCloudActive(), true, "La configuration Firebase doit être active sans faux blocage");
 
-  // Vérifie le repli redirect Google dans AuthModal, les en-têtes Google OAuth dans vercel.json et le bypass fonts dans sw.js
+  // Vérifie le repli redirect Google en cas d'erreur uniquement (jamais de lien technique visible par défaut)
   const authModalSrc = fs.readFileSync(path.join(rootDir, "src", "components", "AuthModal.jsx"), "utf8");
-  assert.ok(authModalSrc.includes("handleGoogleLogin(true)"), "AuthModal doit proposer le repli Google sans popup (redirection)");
+  assert.ok(authModalSrc.includes("handleGoogleLogin(true)"), "AuthModal doit conserver le repli Google en cas d'erreur");
+  assert.ok(!authModalSrc.includes("Fenêtre bloquée"), "AuthModal ne doit plus afficher le lien technique 'Fenêtre bloquée (Brave / mobile)'");
+  assert.ok(!authModalSrc.includes("Brave"), "AuthModal ne doit plus mentionner Brave");
 
   const firebaseSrc = fs.readFileSync(path.join(rootDir, "src", "services", "firebase.js"), "utf8");
   assert.ok(firebaseSrc.includes("signInWithRedirect") && firebaseSrc.includes("getRedirectResult"), "firebase.js doit gérer signInWithRedirect et getRedirectResult");

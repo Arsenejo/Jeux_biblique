@@ -43,7 +43,7 @@ export function AuthModal({ isOpen, onClose, onAuthSuccess, onPlayAsGuest, notif
     setSuccessMsg("");
     setLoading(true);
     try {
-      // Ouvre le vrai sélecteur Google (popup ou redirection directe si Brave/mobile bloque la popup)
+      // Ouvre le vrai sélecteur Google (repli automatique en redirection si la popup est bloquée)
       const res = await loginWithGoogle({ preferRedirect });
       if (res?.redirected) {
         setSuccessMsg("Redirection sécurisée vers Google en cours…");
@@ -218,18 +218,6 @@ export function AuthModal({ isOpen, onClose, onAuthSuccess, onPlayAsGuest, notif
               <span>Continuer avec Google</span>
             </button>
 
-            <div style={{ textAlign: "center", marginTop: 6, marginBottom: 4 }}>
-              <button
-                type="button"
-                className="auth-play-fallback-link"
-                style={{ fontSize: 12 }}
-                onClick={() => handleGoogleLogin(true)}
-                title="Utiliser la connexion Google en pleine page si les fenêtres popup sont bloquées (Brave, Safari, mobile)"
-              >
-                Fenêtre bloquée (Brave / mobile) ? Connexion Google directe ➔
-              </button>
-            </div>
-
             <div className="auth-separator">
               <div className="sep-line" />
               <span>ou par adresse e-mail</span>
@@ -253,7 +241,7 @@ export function AuthModal({ isOpen, onClose, onAuthSuccess, onPlayAsGuest, notif
                   onClick={() => handleGoogleLogin(true)}
                   disabled={loading}
                 >
-                  Connexion Google sans popup (redirection) ➔
+                  Réessayer la connexion Google →
                 </button>
               )}
               <button
