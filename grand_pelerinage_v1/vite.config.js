@@ -96,6 +96,9 @@ function adminAndPwaBuildPlugin() {
         const adminDir = path.join(distDir, "admin");
         fs.mkdirSync(adminDir, { recursive: true });
         fs.writeFileSync(path.join(adminDir, "index.html"), html, "utf8");
+        const authActionDir = path.join(distDir, "auth", "action");
+        fs.mkdirSync(authActionDir, { recursive: true });
+        fs.writeFileSync(path.join(authActionDir, "index.html"), html, "utf8");
       }
 
       // Injecte automatiquement les assets critiques générés dans dist/sw.js pour un vrai mode hors-ligne
