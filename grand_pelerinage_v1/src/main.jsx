@@ -6,7 +6,8 @@ import {
   Lightbulb, Users, Leaf, MapPinned, BookMarked, Send, MessageCircleHeart,
   Award, ShieldCheck, Smile, Moon, Sun, Search, Flag, LogIn, LogOut, Globe,
   AlertCircle, MailCheck, RefreshCw, Timer, Clock, UserPlus, Info, AlertTriangle,
-  Shuffle, Wifi, WifiOff, Download, Smartphone, X, Zap, Gamepad2, Bell, Gift, Shield
+  Shuffle, Wifi, WifiOff, Download, Smartphone, X, Zap, Gamepad2, Bell, Gift, Shield,
+  PanelLeftClose, PanelLeftOpen, ArrowLeft
 } from "lucide-react";
 
 import "./styles.css";
@@ -241,6 +242,10 @@ function App() {
 
   // Persistance de l'onglet & du jeu actif dans le hash URL + gestion Précédent/Suivant
   useEffect(() => {
+    // Ne pas ré-injecter de hash URL pendant l'affichage de la Landing Page sur "/"
+    if (!hasSeenLanding && (!user || user.isAnonymous)) {
+      return;
+    }
     const effectiveGame = tab === "Jeux" ? activeGameId : "hub";
     if (tab !== "Jeux" && activeGameId !== "hub") {
       setActiveGameId("hub");
@@ -251,7 +256,7 @@ function App() {
       replace: !didSyncInitialRouteRef.current
     });
     didSyncInitialRouteRef.current = true;
-  }, [tab, activeGameId]);
+  }, [tab, activeGameId, hasSeenLanding, user]);
 
   useEffect(() => {
     const handleHashOrPop = () => {
@@ -304,14 +309,37 @@ function App() {
   const [inviteModalOpen, setInviteModalOpen] = useState(false);
   const [invitedByBanner, setInvitedByBanner] = useState(null);
 
-  // Écran d'accueil de présentation initiale (Landing Gate pour synchroniser dès le départ)
+  // Écran d'accueil de présentation initiale (Image 3 par défaut sur https://jeux-eeag.vercel.app/)
   const [hasSeenLanding, setHasSeenLanding] = useState(() => {
     try {
-      return localStorage.getItem("pelerinage_welcomed") === "true";
+      // Nettoie l'ancien drapeau permanent pour que l'arrivée sur "/" affiche toujours la Landing Page
+      localStorage.removeItem("pelerinage_welcomed");
+      if (sessionStorage.getItem("pelerinage_entered_session_v1") === "true") return true;
+      // Si l'utilisateur ouvre directement un onglet profond dans l'URL (#parcours, #jeux, #bible, #profil, #fraternite)
+      if (typeof window !== "undefined") {
+        const hash = String(window.location.hash || "").toLowerCase();
+        if (/^#(parcours|jeux|bible|profil|fraternite)(\/|$)/.test(hash)) return true;
+      }
+      return false;
     } catch {
       return false;
     }
   });
+
+  // Sidebar pliable vers la gauche pour agrandir l'espace de jeu
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(() => {
+    try {
+      return localStorage.getItem("pelerinage_sidebar_collapsed_v1") === "true";
+    } catch {
+      return false;
+    }
+  });
+
+  useEffect(() => {
+    try {
+      localStorage.setItem("pelerinage_sidebar_collapsed_v1", sidebarCollapsed ? "true" : "false");
+    } catch {}
+  }, [sidebarCollapsed]);
 
   // Statut Réseau & Mode Hors-Ligne
   const [isOnline, setIsOnline] = useState(() => (typeof navigator !== "undefined" ? navigator.onLine : true));
@@ -782,7 +810,7 @@ function App() {
   const handleAuthSuccess = async (authenticatedUser) => {
     setFirebaseStatus("cloud");
     try {
-      localStorage.setItem("pelerinage_welcomed", "true");
+      sessionStorage.setItem("pelerinage_entered_session_v1", "true");
     } catch {}
     setHasSeenLanding(true);
     if (authenticatedUser && authenticatedUser.uid !== user?.uid) {
@@ -794,16 +822,8 @@ function App() {
     }
   };
 
-  const handleLogout = async () => {
-    profileHydratedRef.current = false;
-    const prevUid = user?.uid;
-    await logoutPelerin();
-    clearSharedSessionStorage({ keepGuestQuota: true });
-    if (prevUid) {
-      try {
-        localStorage.removeItem("pelerinage_profile_" + prevUid);
-      } catch {}
-    }
+  const resetLocalStateToGuest = ({ keepGuestQuota = true } = {}) => {
+    clearSharedSessionStorage({ keepGuestQuota });
     setUser(null);
     setFirebaseStatus("guest");
     setProfileName(GUEST_DEFAULT_NAME);
@@ -821,12 +841,48 @@ function App() {
     setGuestGateInfo(null);
     setActiveGameId("hub");
     setTab("Accueil");
+    setHasSeenLanding(false);
     clearSavedNavigationRoute();
     try {
       sessionStorage.removeItem("pelerinage_selected_epoch_v1");
+      sessionStorage.removeItem("pelerinage_entered_session_v1");
+      localStorage.removeItem("pelerinage_welcomed");
+      if (typeof window !== "undefined" && window.location.hash) {
+        window.history.replaceState(null, "", window.location.pathname + window.location.search);
+      }
     } catch {}
+  };
+
+  const handleLogout = async () => {
+    profileHydratedRef.current = false;
+    const prevUid = user?.uid;
+    await logoutPelerin();
+    if (prevUid) {
+      try {
+        localStorage.removeItem("pelerinage_profile_" + prevUid);
+        localStorage.removeItem("pelerinage_carnet_" + prevUid);
+      } catch {}
+    }
+    resetLocalStateToGuest({ keepGuestQuota: true });
     profileHydratedRef.current = true;
     notify("Tu es déconnecté·e. Ta progression reste en sécurité sur ton compte 🌿");
+  };
+
+  const handleAccountDeleted = () => {
+    profileHydratedRef.current = false;
+    resetLocalStateToGuest({ keepGuestQuota: false });
+    try {
+      localStorage.removeItem("pelerinage_prieres_communaute");
+    } catch {}
+    // Rafraîchit classement et prières pour retirer immédiatement toute trace de l'utilisateur supprimé
+    fetchClassementFraternel().then((lb) => {
+      if (Array.isArray(lb)) setLeaderboard(lb);
+    }).catch(() => {});
+    fetchCommunityPrayers().then((pr) => {
+      if (Array.isArray(pr)) setCommunityPrayers(pr);
+    }).catch(() => {});
+    profileHydratedRef.current = true;
+    notify("Ton compte et toutes tes données ont été supprimés définitivement. Que la paix t'accompagne 🕊️");
   };
 
   const handleSaveProfileName = async () => {
@@ -1845,7 +1901,7 @@ function App() {
           onLoginClick={() => setAuthModalOpen(true)}
           onStartAsGuest={() => {
             try {
-              localStorage.setItem("pelerinage_welcomed", "true");
+              sessionStorage.setItem("pelerinage_entered_session_v1", "true");
             } catch {}
             setHasSeenLanding(true);
             notify("Bienvenue sur le sentier, cher ami pèlerin 🌿");
@@ -1866,7 +1922,7 @@ function App() {
               }}
               onPlayAsGuest={() => {
                 try {
-                  localStorage.setItem("pelerinage_welcomed", "true");
+                  sessionStorage.setItem("pelerinage_entered_session_v1", "true");
                 } catch {}
                 setHasSeenLanding(true);
                 setAuthModalOpen(false);
@@ -1875,7 +1931,7 @@ function App() {
               onAuthSuccess={async (u) => {
                 await handleAuthSuccess(u);
                 try {
-                  localStorage.setItem("pelerinage_welcomed", "true");
+                  sessionStorage.setItem("pelerinage_entered_session_v1", "true");
                 } catch {}
                 setHasSeenLanding(true);
                 setAuthModalOpen(false);
@@ -1895,11 +1951,11 @@ function App() {
   }
 
   return (
-    <div className="app-shell">
+    <div className={`app-shell ${sidebarCollapsed ? "sidebar-collapsed" : ""}`}>
       <ConfettiCanvas active={confettiActive} onComplete={handleConfettiComplete} />
 
-      {/* SIDEBAR DESKTOP */}
-      <aside className="sidebar">
+      {/* SIDEBAR DESKTOP PLIABLE VERS LA GAUCHE */}
+      <aside className={`sidebar ${sidebarCollapsed ? "collapsed" : ""}`} aria-hidden={sidebarCollapsed}>
         <div className="brand">
           <div className="brand-mark">
             {appIdentity?.logoUrl ? (
@@ -1911,10 +1967,19 @@ function App() {
               </>
             )}
           </div>
-          <div>
+          <div style={{ flex: 1, minWidth: 0 }}>
             <strong>{appIdentity?.appName || "Le Grand Pèlerinage"}</strong>
             <small>{appIdentity?.appSubtitle || "de la Bible"}</small>
           </div>
+          <button
+            type="button"
+            className="sidebar-collapse-btn"
+            onClick={() => setSidebarCollapsed(true)}
+            title="Replier le menu vers la gauche pour plus d'espace"
+            aria-label="Replier le menu latéral"
+          >
+            <PanelLeftClose size={18} />
+          </button>
         </div>
 
         <nav>
@@ -2006,12 +2071,22 @@ function App() {
         {/* TOPBAR */}
         <header className="topbar">
           <div className="breadcrumb">
+            <button
+              type="button"
+              className="sidebar-toggle-topbar-btn hide-mobile"
+              onClick={() => setSidebarCollapsed((c) => !c)}
+              title={sidebarCollapsed ? "Déplier le menu latéral" : "Replier le menu vers la gauche"}
+              aria-label={sidebarCollapsed ? "Déplier le menu latéral" : "Replier le menu latéral"}
+              aria-expanded={!sidebarCollapsed}
+            >
+              {sidebarCollapsed ? <PanelLeftOpen size={18} /> : <PanelLeftClose size={18} />}
+            </button>
             {appIdentity?.appName && appIdentity.appName !== "Le Grand Pèlerinage" ? (
-              <span className="hide-mobile">{appIdentity.appName}</span>
+              <span className="hide-mobile breadcrumb-brand">{appIdentity.appName}</span>
             ) : (
               <span className="hide-mobile">Le Grand Pèlerinage</span>
             )}
-            <ChevronRight size={14} className="hide-mobile" />
+            <ChevronRight size={14} className="hide-mobile breadcrumb-sep" />
             <b>{tab}</b>
           </div>
 
@@ -2119,7 +2194,7 @@ function App() {
             {user && !user.isAnonymous ? (
               <button
                 type="button"
-                className="user-auth-badge"
+                className="user-auth-badge show-below-wide"
                 onClick={() => setTab("Profil")}
                 title={`Connecté : ${user.email || displayProfileName} (Synchronisé sur tous vos appareils)`}
               >
@@ -2139,7 +2214,10 @@ function App() {
             )}
 
             <button className="profile-chip hide-mobile" onClick={() => setTab("Profil")}>
-              <span className="avatar">{(!isGuest && saved?.profileDetails?.avatar) || "🌿"}</span>
+              <span className="avatar">
+                {(!isGuest && saved?.profileDetails?.avatar) || "🌿"}
+                {user && !user.isAnonymous && <i className="avatar-sync-dot" aria-hidden="true" />}
+              </span>
               <span>
                 {displayProfileName}
                 <small>{isGuest ? "Mode Invité" : `Niveau ${completedStages.length >= 4 ? 2 : 1}`}</small>
@@ -2851,108 +2929,148 @@ function App() {
           </section>
         )}
 
-        {/* 3. ONGLET EXERCICE / ATELIER VIVANT */}
-        {tab === "Exercice" && (
+        {/* 3. ONGLET EXERCICE / ATELIER VIVANT (COMPACT, SANS SCROLL, ÉTAPE VISIBLE) */}
+        {tab === "Exercice" && (() => {
+          const isBonusStage = BONUS_STAGES.some((b) => b.id === currentStage.id);
+          const allEpochStages = Object.values(EPOCH_STAGES).flat();
+          const epochFoundIdx = currentStages.findIndex((s) => s.id === currentStage.id);
+          const epochStageIdx = epochFoundIdx >= 0 ? epochFoundIdx + 1 : 1;
+          const epochStageTotal = Math.max(1, currentStages.length);
+          const globalFoundIdx = allEpochStages.findIndex((s) => s.id === currentStage.id);
+          const globalStageIdx = globalFoundIdx >= 0 ? globalFoundIdx + 1 : 1;
+          const globalStageTotal = Math.max(1, allEpochStages.length);
+          const stageProgressPct = isBonusStage ? 100 : Math.round((epochStageIdx / epochStageTotal) * 100);
+          return (
           <section className="page exercise-page">
-            <button className="back-link" onClick={() => setTab("Parcours")}>
-              ← Retour au sentier
-            </button>
-
             <div className="exercise-shell">
               <div className="exercise-top">
-                <span><BookOpen size={17} /> {currentStage.ref}</span>
-                <span className="step-count">Époque {activeEpoch.nom}</span>
+                <div className="exercise-top-left">
+                  <button
+                    type="button"
+                    className="exercise-back-pill"
+                    onClick={() => setTab("Parcours")}
+                    title="Retourner au sentier des étapes"
+                  >
+                    <ArrowLeft size={15} />
+                    <span>Sentier</span>
+                  </button>
+                  <span
+                    className="exercise-step-badge"
+                    title={
+                      isBonusStage
+                        ? "Étape bonus spéciale du parcours"
+                        : `Étape ${epochStageIdx} sur ${epochStageTotal} dans ${activeEpoch.nom} (Étape globale n° ${globalStageIdx} sur ${globalStageTotal})`
+                    }
+                  >
+                    {isBonusStage ? (
+                      <>✨ Défi Bonus</>
+                    ) : (
+                      <>
+                        Étape {epochStageIdx} / {epochStageTotal}
+                        <small>· #{globalStageIdx}/{globalStageTotal}</small>
+                      </>
+                    )}
+                  </span>
+                </div>
+                <div className="exercise-top-right">
+                  <span className="exercise-ref-pill"><BookOpen size={15} /> {currentStage.ref}</span>
+                  <span className="step-count hide-mobile">Époque {activeEpoch.nom}</span>
+                </div>
               </div>
-              <div className="exercise-progress">
-                <i style={{ width: "60%" }} />
+              <div className="exercise-progress" aria-label={`Progression dans l'époque : ${stageProgressPct}%`}>
+                <i style={{ width: `${stageProgressPct}%` }} />
               </div>
 
               <div className="exercise-content">
-                <span className="eyebrow">ATELIER DU CŒUR</span>
-                <h1>{currentStage.titre}</h1>
-                <div className="exercise-question-box" role="region" aria-label="Question de l'atelier">
-                  <span className="exercise-question-label">Question</span>
-                  <p className="exercise-question-text">{currentStage.consigne}</p>
-                </div>
-
-                {/* BADGES DE DIFFICULTÉ, CHRONO DYNAMIQUE ET DÉFI DE VIE */}
-                <div className="exercise-meta-bar">
-                  <span className={`diff-pill diff-${currentStage.difficulte || "debutant"}`}>
-                    {currentStage.difficulte === "expert" ? "Expert & Subtil" : currentStage.difficulte === "avance" ? "Avancé" : currentStage.difficulte === "intermediaire" ? "Intermédiaire" : "Débutant"}
-                  </span>
-
-                  {currentStage.tempsLimite && !contemplativeMode && (
-                    <div className={`stage-timer-badge ${timeLeft !== null && timeLeft <= 5 ? "urgent" : ""}`}>
-                      <Timer size={15} />
-                      <span className="timer-val">
-                        {timeLeft !== null ? `${Math.floor(timeLeft / 60)}:${(timeLeft % 60).toString().padStart(2, "0")}` : "--:--"}
-                      </span>
-                      <button
-                        type="button"
-                        className="contemplative-toggle-btn"
-                        onClick={() => {
-                          setContemplativeMode(true);
-                          setTimeLeft(null);
-                          setTimerRunning(false);
-                          notify("Mode contemplatif activé : avance à ton rythme sans chronomètre 🕊️");
-                        }}
-                        title="Désactiver le chronomètre et jouer en paix"
-                      >
-                        Mode calme
-                      </button>
-                    </div>
-                  )}
-
-                  {currentStage.tempsLimite && contemplativeMode && (
-                    <div className="stage-timer-badge contemplative">
-                      <Clock size={15} />
-                      <span>Mode contemplatif</span>
-                      <button
-                        type="button"
-                        className="contemplative-toggle-btn"
-                        onClick={() => {
-                          setContemplativeMode(false);
-                          setTimeLeft(currentStage.tempsLimite);
-                          setTimerRunning(true);
-                          notify("Chronomètre de défi réactivé ! ⏱️");
-                        }}
-                        title="Réactiver le chronomètre de défi"
-                      >
-                        Chrono
-                      </button>
-                    </div>
-                  )}
-
-                  {currentStage.coutVie && (
-                    <span className="diff-pill cout-vie" title="Une lampe s'éteint en cas de mauvaise réponse">
-                      🪔 Défi de foi (Lampe en jeu)
+                <div className="exercise-title-row">
+                  <div className="exercise-title-group">
+                    <span className="eyebrow">
+                      {isBonusStage ? "ATELIER DU CŒUR · DÉFI BONUS" : `ATELIER DU CŒUR · ÉTAPE ${epochStageIdx}/${epochStageTotal}`}
                     </span>
-                  )}
-                </div>
+                    <h1>{currentStage.titre}</h1>
+                  </div>
+                  {/* BADGES DE DIFFICULTÉ, CHRONO DYNAMIQUE ET DÉFI DE VIE SUR LA MÊME LIGNE */}
+                  <div className="exercise-meta-bar">
+                    <span className={`diff-pill diff-${currentStage.difficulte || "debutant"}`}>
+                      {currentStage.difficulte === "expert" ? "Expert & Subtil" : currentStage.difficulte === "avance" ? "Avancé" : currentStage.difficulte === "intermediaire" ? "Intermédiaire" : "Débutant"}
+                    </span>
 
-                {/* RECOMMANDATIONS ET CONSEIL DE RECHERCHE BIBLIQUE */}
-                {currentStage.conseilRecherche && (
-                  <div className="study-hint-section">
-                    <button
-                      type="button"
-                      className={`study-hint-toggle ${showStudyHint ? "open" : ""}`}
-                      onClick={() => setShowStudyHint((prev) => !prev)}
-                    >
-                      <Lightbulb size={16} />
-                      <span>{showStudyHint ? "Masquer le conseil de recherche" : "💡 Conseil de recherche biblique"}</span>
-                      {currentStage.subtile && <span className="subtile-badge-inline">Recommandé</span>}
-                    </button>
-                    {showStudyHint && (
-                      <div className="study-hint-card">
-                        <div className="study-hint-header">
-                          <BookOpen size={14} />
-                          <b>Orientation dans les Écritures (Louis Segond 1910)</b>
-                        </div>
-                        <p>{currentStage.conseilRecherche}</p>
+                    {currentStage.tempsLimite && !contemplativeMode && (
+                      <div className={`stage-timer-badge ${timeLeft !== null && timeLeft <= 5 ? "urgent" : ""}`}>
+                        <Timer size={14} />
+                        <span className="timer-val">
+                          {timeLeft !== null ? `${Math.floor(timeLeft / 60)}:${(timeLeft % 60).toString().padStart(2, "0")}` : "--:--"}
+                        </span>
+                        <button
+                          type="button"
+                          className="contemplative-toggle-btn"
+                          onClick={() => {
+                            setContemplativeMode(true);
+                            setTimeLeft(null);
+                            setTimerRunning(false);
+                            notify("Mode contemplatif activé : avance à ton rythme sans chronomètre 🕊️");
+                          }}
+                          title="Désactiver le chronomètre et jouer en paix"
+                        >
+                          Mode calme
+                        </button>
                       </div>
                     )}
+
+                    {currentStage.tempsLimite && contemplativeMode && (
+                      <div className="stage-timer-badge contemplative">
+                        <Clock size={14} />
+                        <span>Mode calme</span>
+                        <button
+                          type="button"
+                          className="contemplative-toggle-btn"
+                          onClick={() => {
+                            setContemplativeMode(false);
+                            setTimeLeft(currentStage.tempsLimite);
+                            setTimerRunning(true);
+                            notify("Chronomètre de défi réactivé ! ⏱️");
+                          }}
+                          title="Réactiver le chronomètre de défi"
+                        >
+                          Chrono
+                        </button>
+                      </div>
+                    )}
+
+                    {currentStage.coutVie && (
+                      <span className="diff-pill cout-vie" title="Une lampe s'éteint en cas de mauvaise réponse">
+                        🪔 Lampe en jeu
+                      </span>
+                    )}
+
+                    {currentStage.conseilRecherche && (
+                      <button
+                        type="button"
+                        className={`study-hint-toggle compact ${showStudyHint ? "open" : ""}`}
+                        onClick={() => setShowStudyHint((prev) => !prev)}
+                      >
+                        <Lightbulb size={15} />
+                        <span>{showStudyHint ? "Masquer l'indice" : "Conseil biblique"}</span>
+                        {currentStage.subtile && <span className="subtile-badge-inline">Utile</span>}
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                {currentStage.conseilRecherche && showStudyHint && (
+                  <div className="study-hint-card compact">
+                    <div className="study-hint-header">
+                      <BookOpen size={14} />
+                      <b>Orientation dans les Écritures (Louis Segond 1910)</b>
+                    </div>
+                    <p>{currentStage.conseilRecherche}</p>
                   </div>
                 )}
+
+                <div className="exercise-question-box" role="region" aria-label="Question de l'atelier">
+                  <span className="exercise-question-label">{isBonusStage ? "Question · Défi Bonus" : `Question · Étape ${epochStageIdx}`}</span>
+                  <p className="exercise-question-text">{currentStage.consigne}</p>
+                </div>
 
                 {/* FORMAT 1 : ORDONNANCEMENT (GLISSER-DÉPOSER & TAP-TO-PLACE) */}
                 {currentStage.type === "order" && (
@@ -3282,7 +3400,8 @@ function App() {
               </div>
             </div>
           </section>
-        )}
+          );
+        })()}
 
         {/* 3B. ONGLET JEUX BIBLIQUES V2.0 */}
         {tab === "Jeux" && (
@@ -4032,6 +4151,7 @@ function App() {
                   onSaveDetails={(nextDetails) => {
                     setSaved((prev) => ({ ...prev, profileDetails: nextDetails }));
                   }}
+                  onAccountDeleted={handleAccountDeleted}
                   notify={notify}
                 />
               </Suspense>

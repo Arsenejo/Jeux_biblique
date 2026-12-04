@@ -52,7 +52,11 @@ service cloud.firestore {
 
     match /classement_defi_jean/{joueurId} {
       allow read: if true;
-      allow create: if signedIn()
+      allow create: if isNotBlocked()
+                    && request.resource.data.uid == request.auth.uid
+                    && !('email' in request.resource.data)
+                    && !('telephone' in request.resource.data)
+                    && !('phone' in request.resource.data)
                     && request.resource.data.pseudo is string
                     && request.resource.data.pseudo.size() >= 2
                     && request.resource.data.pseudo.size() <= 25
@@ -66,8 +70,13 @@ service cloud.firestore {
                     && request.resource.data.niveauxDebloques >= 1
                     && request.resource.data.niveauxDebloques <= 10;
       allow update: if isAdmin() || (
-                      signedIn()
-                      && (!('uid' in resource.data) || resource.data.uid == request.auth.uid)
+                      isNotBlocked()
+                      && 'uid' in resource.data
+                      && resource.data.uid == request.auth.uid
+                      && request.resource.data.uid == resource.data.uid
+                      && !('email' in request.resource.data)
+                      && !('telephone' in request.resource.data)
+                      && !('phone' in request.resource.data)
                       && request.resource.data.pseudo is string
                       && request.resource.data.pseudo.size() >= 2
                       && request.resource.data.pseudo.size() <= 25
@@ -81,7 +90,7 @@ service cloud.firestore {
                       && request.resource.data.niveauxDebloques >= 1
                       && request.resource.data.niveauxDebloques <= 10
                     );
-      allow delete: if isAdmin();
+      allow delete: if isAdmin() || (signedIn() && 'uid' in resource.data && resource.data.uid == request.auth.uid);
     }
 
     match /pelerins/{uid} {
@@ -236,7 +245,7 @@ service cloud.firestore {
                       && !('email' in request.resource.data)
                       && !('telephone' in request.resource.data)
                     );
-      allow delete: if isAdmin();
+      allow delete: if isAdmin() || (signedIn() && resource.data.creatorUid == request.auth.uid);
     }
 
     match /annonces_eglise/{annonceId} {

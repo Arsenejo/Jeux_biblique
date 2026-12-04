@@ -180,8 +180,8 @@ async function verifyFirebaseIdToken(authHeader, env = {}) {
   const raw = String(authHeader || "");
   const match = raw.match(/^Bearer\s+([A-Za-z0-9._-]+)$/);
   if (!match) return { valid: false, reason: "Jeton d'authentification manquant." };
-  const apiKey = env.FIREBASE_WEB_API_KEY || env.VITE_FIREBASE_API_KEY || "";
-  if (!apiKey) return { valid: true, skipped: true };
+  const apiKey = String(env.FIREBASE_WEB_API_KEY || env.VITE_FIREBASE_API_KEY || "").trim();
+  if (!apiKey) return { valid: false, reason: "Clé de vérification Firebase absente sur le serveur." };
 
   try {
     const resp = await fetch(`https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=${encodeURIComponent(apiKey)}`, {
@@ -194,9 +194,39 @@ async function verifyFirebaseIdToken(authHeader, env = {}) {
     const data = await resp.json().catch(() => ({}));
     const user = Array.isArray(data.users) ? data.users[0] : null;
     if (!user || !user.localId) return { valid: false, reason: "Utilisateur introuvable." };
-    return { valid: true, uid: user.localId, email: user.email || "" };
+    return {
+      valid: true,
+      uid: user.localId,
+      email: user.email || "",
+      emailVerified: Boolean(user.emailVerified),
+      token: match[1]
+    };
   } catch {
     return { valid: false, reason: "Impossible de vérifier la session Firebase." };
+  }
+}
+
+async function isVerifiedAdminAccount(authCheck, env = {}) {
+  if (!authCheck?.valid || !authCheck.emailVerified) return false;
+  if (String(authCheck.email || "").toLowerCase() === "koffiayawin@gmail.com") {
+    return true;
+  }
+  const projectId = String(env.VITE_FIREBASE_PROJECT_ID || env.FIREBASE_PROJECT_ID || "defi-jean").trim();
+  if (!projectId || !authCheck.uid || !authCheck.token) return false;
+  try {
+    const resp = await fetch(
+      `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(projectId)}/databases/(default)/documents/admins_eglise/${encodeURIComponent(authCheck.uid)}`,
+      {
+        headers: { Authorization: `Bearer ${authCheck.token}`, accept: "application/json" },
+        signal: AbortSignal.timeout(5000)
+      }
+    );
+    if (!resp.ok) return false;
+    const doc = await resp.json().catch(() => ({}));
+    const role = doc?.fields?.role?.stringValue || "";
+    return ["super_admin", "moderateur", "enseignant"].includes(role);
+  } catch {
+    return false;
   }
 }
 
@@ -324,6 +354,75 @@ async function processMail(body, env = {}, ip = "local", headers = null) {
     return { status: 429, body: { success: false, error: "Trop d'envois. Réessayez dans une minute." } };
   }
 
+  // Diagnostic serveur sécurisé strictement réservé aux administrateurs vérifiés (/admin)
+  if (body.kind === "health") {
+    if (headers) {
+      const authHeader = headers["authorization"] || headers["Authorization"] || "";
+      const authCheck = await verifyFirebaseIdToken(authHeader, env);
+      if (!authCheck.valid) {
+        return { status: 401, body: { success: false, error: "Authentification administrateur requise pour le diagnostic courriel." } };
+      }
+      const adminOk = await isVerifiedAdminAccount(authCheck, env);
+      if (!adminOk) {
+        return { status: 403, body: { success: false, error: "Accès réservé aux administrateurs vérifiés." } };
+      }
+    }
+    const checkKey = String(env.BREVO_API_KEY || "").trim().replace(/^["']|["']$/g, "");
+    const senderEmail = String(env.BREVO_SENDER_EMAIL || "contact@jeux-eeag.vercel.app").trim().replace(/^["']|["']$/g, "");
+    if (!checkKey || checkKey.length < 10) {
+      return {
+        status: 200,
+        body: {
+          success: false,
+          configured: false,
+          status: "missing_key",
+          senderEmail,
+          message: "Aucune clé BREVO_API_KEY configurée dans les variables d'environnement Vercel."
+        }
+      };
+    }
+    try {
+      const accResp = await fetch("https://api.brevo.com/v3/account", {
+        headers: { accept: "application/json", "api-key": checkKey },
+        signal: AbortSignal.timeout(5000)
+      });
+      if (!accResp.ok) {
+        return {
+          status: 200,
+          body: {
+            success: false,
+            configured: true,
+            status: "invalid_key",
+            httpStatus: accResp.status,
+            senderEmail,
+            message: "La clé BREVO_API_KEY sur Vercel est invalide ou révoquée (erreur 401). Régénère une clé API v3 sur Brevo et mets-la à jour dans Vercel."
+          }
+        };
+      }
+      return {
+        status: 200,
+        body: {
+          success: true,
+          configured: true,
+          status: "ok",
+          senderEmail,
+          message: "Service d'envoi opérationnel et authentifié."
+        }
+      };
+    } catch {
+      return {
+        status: 200,
+        body: {
+          success: false,
+          configured: true,
+          status: "unreachable",
+          senderEmail,
+          message: "Le serveur de messagerie n'a pas répondu à temps."
+        }
+      };
+    }
+  }
+
   const message = buildMessage(body);
   if (message.error) {
     return { status: 400, body: { success: false, error: message.error } };
@@ -341,15 +440,14 @@ async function processMail(body, env = {}, ip = "local", headers = null) {
     };
   }
 
-  // En production (BREVO_API_KEY configurée), exiger une session Firebase authentifiée si la clé Web est connue
-  if (headers && (env.FIREBASE_WEB_API_KEY || env.VITE_FIREBASE_API_KEY)) {
+  // En production (BREVO_API_KEY configurée), exiger systématiquement une session Firebase authentifiée sur toute requête HTTP
+  if (headers) {
     const authHeader = headers["authorization"] || headers["Authorization"] || "";
     const authCheck = await verifyFirebaseIdToken(authHeader, env);
     if (!authCheck.valid) {
       return { status: 401, body: { success: false, error: "Connexion pèlerin requise pour envoyer un courriel." } };
     }
     if (
-      !authCheck.skipped &&
       (body.kind === "welcome" || body.kind === "progress") &&
       authCheck.email &&
       authCheck.email.toLowerCase() !== message.toEmail.toLowerCase()

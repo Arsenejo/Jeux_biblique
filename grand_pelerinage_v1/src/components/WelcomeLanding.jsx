@@ -44,6 +44,15 @@ export default function WelcomeLanding({
         </div>
 
         <div className="landing-top-actions">
+          <button
+            type="button"
+            className="landing-top-login-btn"
+            onClick={onLoginClick}
+          >
+            <LogIn size={15} />
+            <span>Se connecter</span>
+          </button>
+
           {pwaInstallPrompt && (
             <button
               type="button"

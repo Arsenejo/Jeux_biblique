@@ -116,6 +116,10 @@ export async function sendProgressSummaryEmail(toEmail, pilgrimName, stats = {})
   });
 }
 
+export async function checkMailServerHealth() {
+  return sendBrevoEmail({ kind: "health" });
+}
+
 export async function sendInviteEmail({
   toEmail,
   friendName = "Mon ami(e)",

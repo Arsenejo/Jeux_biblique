@@ -118,15 +118,21 @@ export function AuthModal({ isOpen, onClose, onAuthSuccess, onPlayAsGuest, notif
         const res = await registerWithEmailPassword(cleanEmail, password, displayName);
         if (res?.user) {
           if (notify) {
-            notify(`Bienvenue, ${displayName.trim() || "Ami pèlerin"} 🌟 Un e-mail de bienvenue avec tes identifiants vient d'être envoyé à ${cleanEmail} ✉️`);
+            if (res.welcomeEmailSent) {
+              notify(`Bienvenue, ${displayName.trim() || "Ami pèlerin"} 🌟 Un e-mail de bienvenue avec tes identifiants vient d'être envoyé à ${cleanEmail} ✉️`);
+            } else if (res.verificationSent) {
+              notify(`Bienvenue, ${displayName.trim() || "Ami pèlerin"} 🌟 Un e-mail de confirmation a été envoyé à ${cleanEmail} (vérifie aussi les spams) ✉️`);
+            } else {
+              notify(`Bienvenue, ${displayName.trim() || "Ami pèlerin"} 🌟 Ton compte est créé et synchronisé !`);
+            }
           }
           if (onAuthSuccess) onAuthSuccess(res.user);
           onClose();
         }
       } else if (mode === "forgot") {
-        await sendPelerinPasswordReset(cleanEmail);
+        await sendPelerinPasswordReset(cleanEmail, { redirectPath: "/#profil" });
         setSuccessMsg(
-          `Lien de réinitialisation envoyé à ${cleanEmail} ! Ouvre ta boîte de réception (et vérifie les spams / courriers indésirables), puis clique sur le lien pour définir un nouveau mot de passe.`
+          `Si un compte pèlerin est associé à ${cleanEmail}, un lien de confirmation sécurisé vient d'être envoyé. Ouvre ta boîte de réception (et vérifie les spams / courriers indésirables) pour choisir ton nouveau mot de passe.`
         );
       }
     } catch (err) {
@@ -384,7 +390,7 @@ export function AuthModal({ isOpen, onClose, onAuthSuccess, onPlayAsGuest, notif
 
           {mode === "forgot" && (
             <p className="muted" style={{ fontSize: 12.5, margin: "0 0 6px", lineHeight: 1.5 }}>
-              Indique l'adresse e-mail utilisée lors de ton inscription. Tu recevras un lien sécurisé en français pour choisir un nouveau mot de passe.
+              Par sécurité, toute modification de mot de passe oublié nécessite une confirmation par e-mail. Indique ton adresse d'inscription pour recevoir le lien sécurisé en français.
             </p>
           )}
 

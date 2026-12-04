@@ -1,9 +1,9 @@
 import React, { useState } from "react";
-import { ShieldCheck, KeyRound, MailCheck, CheckCircle2, RefreshCw, Eye, EyeOff, Lock } from "lucide-react";
+import { ShieldCheck, MailCheck, CheckCircle2, RefreshCw, Eye, EyeOff, Lock, Trash2, AlertTriangle } from "lucide-react";
 import {
-  changePelerinPassword,
   sendPelerinPasswordReset,
-  sendPelerinVerificationEmail
+  sendPelerinVerificationEmail,
+  deletePelerinAccountCompletely
 } from "../services/firebase";
 
 export const PILGRIM_AVATARS = ["🌿", "🕊️", "📖", "☀️", "🦁", "🐑", "⚓", "👑", "🔥", "⭐", "🌾", "🏛️"];
@@ -49,21 +49,25 @@ export default function ConnectedProfileDetailsCard({
   user,
   profileDetails = DEFAULT_PROFILE_DETAILS,
   onSaveDetails,
+  onAccountDeleted,
   notify
 }) {
   const [form, setForm] = useState(() => sanitizeProfileDetails(profileDetails));
   const [savedFeedback, setSavedFeedback] = useState("");
   const [verifyBusy, setVerifyBusy] = useState(false);
 
-  // Changement de mot de passe
-  const [pwdOpen, setPwdOpen] = useState(false);
-  const [currentPwd, setCurrentPwd] = useState("");
-  const [newPwd, setNewPwd] = useState("");
-  const [confirmPwd, setConfirmPwd] = useState("");
-  const [showPwd, setShowPwd] = useState(false);
+  // Réinitialisation / modification sécurisée par confirmation e-mail obligatoire
   const [pwdBusy, setPwdBusy] = useState(false);
   const [pwdError, setPwdError] = useState("");
   const [pwdSuccess, setPwdSuccess] = useState("");
+
+  // Suppression définitive du compte
+  const [deleteOpen, setDeleteOpen] = useState(false);
+  const [deleteConfirmText, setDeleteConfirmText] = useState("");
+  const [deletePassword, setDeletePassword] = useState("");
+  const [showDeletePwd, setShowDeletePwd] = useState(false);
+  const [deleteBusy, setDeleteBusy] = useState(false);
+  const [deleteError, setDeleteError] = useState("");
 
   if (!user || user.isAnonymous) return null;
 
@@ -82,50 +86,46 @@ export default function ConnectedProfileDetailsCard({
     notify?.("Profil mis à jour et synchronisé sur tous tes appareils ✨");
   };
 
-  const handleChangePassword = async (e) => {
-    e.preventDefault();
-    setPwdError("");
-    setPwdSuccess("");
-    if (!currentPwd || !newPwd) {
-      setPwdError("Remplis ton mot de passe actuel et le nouveau mot de passe.");
-      return;
-    }
-    if (newPwd.length < 6) {
-      setPwdError("Le nouveau mot de passe doit contenir au moins 6 caractères.");
-      return;
-    }
-    if (newPwd !== confirmPwd) {
-      setPwdError("La confirmation ne correspond pas au nouveau mot de passe.");
-      return;
-    }
-    setPwdBusy(true);
-    try {
-      await changePelerinPassword(currentPwd, newPwd);
-      setCurrentPwd("");
-      setNewPwd("");
-      setConfirmPwd("");
-      setPwdSuccess("✅ Ton mot de passe a été modifié avec succès !");
-      notify?.("Mot de passe mis à jour avec succès 🔐");
-    } catch (err) {
-      setPwdError(err?.message || "Impossible de modifier le mot de passe pour le moment.");
-    } finally {
-      setPwdBusy(false);
-    }
-  };
-
   const handleResetByEmail = async () => {
     if (!user.email) return;
     setPwdError("");
     setPwdSuccess("");
     setPwdBusy(true);
     try {
-      await sendPelerinPasswordReset(user.email);
-      setPwdSuccess(`✉️ Un lien de réinitialisation a été envoyé à ${user.email} (vérifie aussi tes spams).`);
-      notify?.("Lien de réinitialisation de mot de passe envoyé par e-mail ✉️");
+      await sendPelerinPasswordReset(user.email, { redirectPath: "/#profil" });
+      setPwdSuccess(
+        `✉️ Confirmation envoyée à ${user.email} ! Ouvre ta boîte de réception (et vérifie aussi tes spams / courriers indésirables), puis clique sur le lien sécurisé pour modifier ton mot de passe.`
+      );
+      notify?.("Lien de confirmation envoyé dans ta boîte e-mail ✉️");
     } catch (err) {
-      setPwdError(err?.message || "Impossible d'envoyer le lien de réinitialisation.");
+      setPwdError(err?.message || "Impossible d'envoyer le lien de confirmation.");
     } finally {
       setPwdBusy(false);
+    }
+  };
+
+  const handlePermanentDelete = async (e) => {
+    e.preventDefault();
+    setDeleteError("");
+    if (deleteConfirmText.trim().toUpperCase() !== "SUPPRIMER") {
+      setDeleteError("Écris exactement le mot SUPPRIMER dans le champ de confirmation.");
+      return;
+    }
+    if (hasPasswordProvider && !deletePassword) {
+      setDeleteError("Saisis ton mot de passe actuel pour confirmer ton identité.");
+      return;
+    }
+    setDeleteBusy(true);
+    try {
+      await deletePelerinAccountCompletely({ currentPassword: deletePassword });
+      setDeletePassword("");
+      setDeleteConfirmText("");
+      setDeleteOpen(false);
+      onAccountDeleted?.();
+    } catch (err) {
+      setDeleteError(err?.message || "Impossible de supprimer le compte pour le moment.");
+    } finally {
+      setDeleteBusy(false);
     }
   };
 
@@ -302,97 +302,27 @@ export default function ConnectedProfileDetailsCard({
         </div>
       </form>
 
-      {/* 2. SÉCURITÉ & CHANGEMENT / RÉINITIALISATION DU MOT DE PASSE */}
+      {/* 2. SÉCURITÉ & MODIFICATION DU MOT DE PASSE AVEC CONFIRMATION PAR E-MAIL OBLIGATOIRE */}
       <div className="feature-card profile-details-card">
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8 }}>
-          <div>
-            <span className="eyebrow"><Lock size={13} /> SÉCURITÉ DU COMPTE</span>
-            <h2 style={{ margin: "6px 0 4px", fontSize: 18 }}>Mot de passe &amp; accès</h2>
-          </div>
-          {hasPasswordProvider && (
-            <button
-              type="button"
-              className="secondary-button"
-              style={{ padding: "8px 12px", fontSize: 12.5 }}
-              onClick={() => {
-                setPwdOpen((o) => !o);
-                setPwdError("");
-                setPwdSuccess("");
-              }}
-            >
-              <KeyRound size={14} />
-              <span>{pwdOpen ? "Fermer le formulaire" : "Changer mon mot de passe"}</span>
-            </button>
-          )}
+        <div>
+          <span className="eyebrow"><Lock size={13} /> SÉCURITÉ DU COMPTE</span>
+          <h2 style={{ margin: "6px 0 4px", fontSize: 18 }}>Mot de passe &amp; confirmation par e-mail</h2>
         </div>
 
         {hasPasswordProvider ? (
           <>
-            <p className="muted" style={{ fontSize: 13, margin: "6px 0 12px" }}>
-              Tu peux modifier ton mot de passe directement ici ou recevoir un lien sécurisé par e-mail en cas d'oubli.
+            <p className="muted" style={{ fontSize: 13, margin: "6px 0 12px", lineHeight: 1.55 }}>
+              Par mesure de sécurité, toute modification de ton mot de passe (ou en cas d'oubli) nécessite une <strong>confirmation dans ta boîte e-mail</strong> ({user.email}). Clique ci-dessous pour recevoir ton lien sécurisé personnel.
             </p>
-
-            {pwdOpen && (
-              <form onSubmit={handleChangePassword} style={{ display: "grid", gap: 10, marginBottom: 12 }}>
-                <label className="profile-field-block">
-                  <span className="profile-field-label">Mot de passe actuel</span>
-                  <input
-                    type={showPwd ? "text" : "password"}
-                    autoComplete="current-password"
-                    value={currentPwd}
-                    onChange={(e) => setCurrentPwd(e.target.value)}
-                    placeholder="Ton mot de passe actuel"
-                  />
-                </label>
-                <div className="profile-form-grid">
-                  <label className="profile-field-block">
-                    <span className="profile-field-label">Nouveau mot de passe (min. 6 car.)</span>
-                    <input
-                      type={showPwd ? "text" : "password"}
-                      autoComplete="new-password"
-                      value={newPwd}
-                      onChange={(e) => setNewPwd(e.target.value)}
-                      placeholder="Nouveau mot de passe"
-                    />
-                  </label>
-                  <label className="profile-field-block">
-                    <span className="profile-field-label">Confirmer le nouveau mot de passe</span>
-                    <input
-                      type={showPwd ? "text" : "password"}
-                      autoComplete="new-password"
-                      value={confirmPwd}
-                      onChange={(e) => setConfirmPwd(e.target.value)}
-                      placeholder="Répète le nouveau mot de passe"
-                    />
-                  </label>
-                </div>
-                <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
-                  <button type="submit" className="primary-button" disabled={pwdBusy}>
-                    {pwdBusy ? <RefreshCw size={15} className="spin-icon" /> : <KeyRound size={15} />}
-                    <span>Valider le nouveau mot de passe</span>
-                  </button>
-                  <button
-                    type="button"
-                    className="secondary-button"
-                    style={{ padding: "8px 12px", fontSize: 12 }}
-                    onClick={() => setShowPwd((s) => !s)}
-                  >
-                    {showPwd ? <EyeOff size={14} /> : <Eye size={14} />}
-                    <span>{showPwd ? "Masquer" : "Afficher"}</span>
-                  </button>
-                </div>
-              </form>
-            )}
 
             <button
               type="button"
-              className="secondary-button"
-              style={{ padding: "8px 14px", fontSize: 12.5 }}
+              className="primary-button"
               onClick={handleResetByEmail}
               disabled={pwdBusy}
             >
-              <MailCheck size={14} />
-              <span>Mot de passe oublié ? Recevoir un lien de réinitialisation par e-mail</span>
+              {pwdBusy ? <RefreshCw size={15} className="spin-icon" /> : <MailCheck size={15} />}
+              <span>{pwdBusy ? "Envoi de la confirmation…" : "Recevoir le lien de confirmation par e-mail pour changer mon mot de passe"}</span>
             </button>
           </>
         ) : (
@@ -403,6 +333,114 @@ export default function ConnectedProfileDetailsCard({
 
         {pwdError && <p style={{ color: "#dc2626", fontSize: 13, fontWeight: 600, margin: "10px 0 0" }}>⚠️ {pwdError}</p>}
         {pwdSuccess && <p style={{ color: "#15803d", fontSize: 13, fontWeight: 600, margin: "10px 0 0" }}>{pwdSuccess}</p>}
+      </div>
+
+      {/* 3. ZONE SENSIBLE : SUPPRESSION IRRÉVERSIBLE DU COMPTE ET DE TOUTES LES DONNÉES */}
+      <div className="feature-card profile-details-card profile-danger-zone">
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 10 }}>
+          <div>
+            <span className="eyebrow danger-zone-eyebrow">
+              <AlertTriangle size={13} /> ZONE SENSIBLE · ACTION IRRÉVERSIBLE
+            </span>
+            <h2 className="danger-zone-title">Supprimer définitivement mon compte</h2>
+            <p className="muted" style={{ fontSize: 12.5, margin: 0, lineHeight: 1.5 }}>
+              Efface définitivement ton compte, ton parcours, tes niveaux, tes versets, ton carnet spirituel, tes prières, ton classement et ton pseudonyme.
+            </p>
+          </div>
+          <button
+            type="button"
+            className="danger-outline-btn"
+            onClick={() => {
+              setDeleteOpen((o) => !o);
+              setDeleteError("");
+              setDeleteConfirmText("");
+              setDeletePassword("");
+            }}
+          >
+            <Trash2 size={15} />
+            <span>{deleteOpen ? "Annuler" : "Supprimer mon compte"}</span>
+          </button>
+        </div>
+
+        {deleteOpen && (
+          <form onSubmit={handlePermanentDelete} className="delete-account-form">
+            <div className="delete-account-warning">
+              <strong>⚠️ Attention : cette suppression est totale et irréversible.</strong>
+              <ul>
+                <li>Tout ton parcours (272 étapes, niveaux, XP, perles, récompenses et versets) sera détruit.</li>
+                <li>Ton carnet spirituel, tes prières publiées, tes groupes créés et ton rang au classement seront effacés.</li>
+                <li>Ton compte et ton adresse e-mail ({user.email}) seront supprimés définitivement de l'application.</li>
+              </ul>
+            </div>
+
+            {hasPasswordProvider && (
+              <label className="profile-field-block">
+                <span className="profile-field-label">Confirme ton mot de passe actuel</span>
+                <div style={{ display: "flex", gap: 8 }}>
+                  <input
+                    type={showDeletePwd ? "text" : "password"}
+                    autoComplete="current-password"
+                    value={deletePassword}
+                    onChange={(e) => setDeletePassword(e.target.value)}
+                    placeholder="Ton mot de passe actuel"
+                    style={{ flex: 1 }}
+                    required
+                  />
+                  <button
+                    type="button"
+                    className="secondary-button"
+                    style={{ padding: "8px 12px", fontSize: 12 }}
+                    onClick={() => setShowDeletePwd((s) => !s)}
+                  >
+                    {showDeletePwd ? <EyeOff size={14} /> : <Eye size={14} />}
+                  </button>
+                </div>
+              </label>
+            )}
+
+            {!hasPasswordProvider && isGoogleProvider && (
+              <p className="muted" style={{ fontSize: 12.5, margin: 0 }}>
+                Une fenêtre Google rapide s'ouvrira pour confirmer ton identité avant l'effacement définitif.
+              </p>
+            )}
+
+            <label className="profile-field-block">
+              <span className="profile-field-label">Tape <strong>SUPPRIMER</strong> pour confirmer l'effacement irréversible</span>
+              <input
+                type="text"
+                value={deleteConfirmText}
+                onChange={(e) => setDeleteConfirmText(e.target.value)}
+                placeholder="Écris SUPPRIMER en majuscules"
+                autoComplete="off"
+                required
+              />
+            </label>
+
+            {deleteError && (
+              <p className="danger-zone-error">⚠️ {deleteError}</p>
+            )}
+
+            <div style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "center" }}>
+              <button
+                type="submit"
+                className="danger-solid-btn"
+                disabled={deleteBusy || deleteConfirmText.trim().toUpperCase() !== "SUPPRIMER"}
+              >
+                {deleteBusy ? <RefreshCw size={15} className="spin-icon" /> : <Trash2 size={15} />}
+                <span>{deleteBusy ? "Suppression définitive en cours…" : "Oui, supprimer définitivement mon compte"}</span>
+              </button>
+              <button
+                type="button"
+                className="secondary-button"
+                style={{ padding: "10px 14px", fontSize: 13 }}
+                onClick={() => setDeleteOpen(false)}
+                disabled={deleteBusy}
+              >
+                Conserver mon compte
+              </button>
+            </div>
+          </form>
+        )}
       </div>
     </div>
   );

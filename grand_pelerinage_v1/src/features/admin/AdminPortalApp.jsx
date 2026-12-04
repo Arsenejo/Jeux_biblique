@@ -1,7 +1,8 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import { onAuthStateChanged } from "firebase/auth";
 import { BIBLE_66_BOOKS } from "../../data/bible66Books.js";
-import { getFirebaseServices, fetchClassementFraternel } from "../../services/firebase.js";
+import { getFirebaseServices, fetchClassementFraternel, sendPelerinPasswordReset } from "../../services/firebase.js";
+import { checkMailServerHealth } from "../../services/brevoMailer.js";
 import { checkVapidPushReadiness } from "../../services/notificationsEngine.js";
 import { fetchCloudGroupsOverview } from "../../services/churchGroupCloud.js";
 import {
@@ -135,6 +136,12 @@ export default function AdminPortalApp({
   const [showPassword, setShowPassword] = useState(false);
   const [authError, setAuthError] = useState("");
   const [loggingIn, setLoggingIn] = useState(false);
+  const [forgotMode, setForgotMode] = useState(false);
+  const [forgotBusy, setForgotBusy] = useState(false);
+  const [forgotNotice, setForgotNotice] = useState("");
+  const lastAdminResetRef = useRef(0);
+  const [mailHealth, setMailHealth] = useState(null);
+  const [mailHealthBusy, setMailHealthBusy] = useState(false);
 
   const [activeTab, setActiveTab] = useState("analytics");
   const [statusToast, setStatusToast] = useState("");
@@ -402,65 +409,160 @@ export default function AdminPortalApp({
     }
   };
 
+  const handleAdminForgotSubmit = async (e) => {
+    e.preventDefault();
+    setAuthError("");
+    setForgotNotice("");
+    const now = Date.now();
+    if (now - lastAdminResetRef.current < 30000) {
+      const waitSec = Math.ceil((30000 - (now - lastAdminResetRef.current)) / 1000);
+      setAuthError(`Par mesure de sécurité, patiente ${waitSec}s avant de demander un nouvel e-mail de confirmation.`);
+      return;
+    }
+    const clean = String(emailInput || "").trim().toLowerCase();
+    if (!clean || !clean.includes("@")) {
+      setAuthError("Saisis ton adresse e-mail administrateur pour recevoir le lien de confirmation.");
+      return;
+    }
+    setForgotBusy(true);
+    try {
+      await sendPelerinPasswordReset(clean, { redirectPath: "/admin" });
+      lastAdminResetRef.current = Date.now();
+      setForgotNotice(
+        `✉️ Si un compte administrateur est associé à ${clean}, un e-mail de confirmation vient d'être envoyé. Ouvre ta boîte de réception (et vérifie aussi tes spams / courriers indésirables), puis clique sur le lien sécurisé pour modifier ton mot de passe.`
+      );
+    } catch (err) {
+      setAuthError(err?.message || "Impossible d'envoyer l'e-mail de confirmation pour le moment.");
+    } finally {
+      setForgotBusy(false);
+    }
+  };
+
   if (!session) {
     return (
       <div className="admin-login-wrapper">
         <div className="card admin-login-card">
           <div style={{ textAlign: "center", marginBottom: 18 }}>
             <span className="pill">🛡️ ACCÈS RESTREINT · /admin</span>
-            <h1 style={{ margin: "10px 0 6px", fontSize: 24 }}>Portail d'Administration</h1>
+            <h1 style={{ margin: "10px 0 6px", fontSize: 24 }}>
+              {forgotMode ? "Récupération Administrateur" : "Portail d'Administration"}
+            </h1>
             <p className="muted" style={{ margin: 0, fontSize: 13 }}>
               Église Évangélique Assemblée de la Grâce · Issia (Côte d'Ivoire)
             </p>
           </div>
 
-          <form onSubmit={handleLoginSubmit} style={{ display: "grid", gap: 12 }}>
-            <label style={{ display: "grid", gap: 5, fontSize: 13, fontWeight: 700 }}>
-              <span>Adresse e-mail administrateur</span>
-              <input
-                type="email"
-                className="v2-text-input"
-                autoComplete="username"
-                placeholder="ex. responsable@eglise.org"
-                value={emailInput}
-                onChange={(e) => setEmailInput(e.target.value)}
-                required
-              />
-            </label>
-
-            <label style={{ display: "grid", gap: 5, fontSize: 13, fontWeight: 700 }}>
-              <span>Mot de passe</span>
-              <div style={{ display: "flex", gap: 6 }}>
+          {forgotMode ? (
+            <form onSubmit={handleAdminForgotSubmit} style={{ display: "grid", gap: 12 }}>
+              <p className="muted" style={{ margin: 0, fontSize: 13, lineHeight: 1.5 }}>
+                Par sécurité, toute réinitialisation de mot de passe administrateur exige une <strong>confirmation par e-mail</strong>. Tu recevras un lien sécurisé en français.
+              </p>
+              <label style={{ display: "grid", gap: 5, fontSize: 13, fontWeight: 700 }}>
+                <span>Adresse e-mail administrateur</span>
                 <input
-                  type={showPassword ? "text" : "password"}
+                  type="email"
                   className="v2-text-input"
-                  autoComplete="current-password"
-                  placeholder="••••••••"
-                  value={passwordInput}
-                  onChange={(e) => setPasswordInput(e.target.value)}
-                  style={{ flex: 1 }}
+                  autoComplete="username"
+                  placeholder="ex. responsable@eglise.org"
+                  value={emailInput}
+                  onChange={(e) => setEmailInput(e.target.value)}
                   required
                 />
-                <button
-                  type="button"
-                  className="btn secondary small"
-                  onClick={() => setShowPassword((s) => !s)}
-                >
-                  {showPassword ? "Masquer" : "Afficher"}
-                </button>
-              </div>
-            </label>
+              </label>
 
-            {authError && (
-              <div className="callout danger" style={{ fontSize: 13 }}>
-                ⚠️ {authError}
-              </div>
-            )}
+              {authError && (
+                <div className="callout danger" style={{ fontSize: 13 }}>
+                  ⚠️ {authError}
+                </div>
+              )}
 
-            <button type="submit" className="btn primary" disabled={loggingIn}>
-              {loggingIn ? "Vérification en cours..." : "🔐 Ouvrir l'espace d'administration"}
-            </button>
-          </form>
+              {forgotNotice && (
+                <div className="callout" style={{ fontSize: 13, borderColor: "#15803d", background: "#f0fdf4", color: "#14532d" }}>
+                  {forgotNotice}
+                </div>
+              )}
+
+              <button type="submit" className="btn primary" disabled={forgotBusy}>
+                {forgotBusy ? "Envoi de la confirmation…" : "✉️ Envoyer le lien de confirmation par e-mail"}
+              </button>
+
+              <button
+                type="button"
+                className="btn secondary small"
+                onClick={() => {
+                  setForgotMode(false);
+                  setAuthError("");
+                  setForgotNotice("");
+                }}
+              >
+                ← Retour à la connexion administrateur
+              </button>
+            </form>
+          ) : (
+            <form onSubmit={handleLoginSubmit} style={{ display: "grid", gap: 12 }}>
+              <label style={{ display: "grid", gap: 5, fontSize: 13, fontWeight: 700 }}>
+                <span>Adresse e-mail administrateur</span>
+                <input
+                  type="email"
+                  className="v2-text-input"
+                  autoComplete="username"
+                  placeholder="ex. responsable@eglise.org"
+                  value={emailInput}
+                  onChange={(e) => setEmailInput(e.target.value)}
+                  required
+                />
+              </label>
+
+              <div style={{ display: "grid", gap: 5 }}>
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
+                  <label htmlFor="admin-password-input" style={{ fontSize: 13, fontWeight: 700 }}>
+                    Mot de passe
+                  </label>
+                  <button
+                    type="button"
+                    className="auth-forgot-link"
+                    onClick={() => {
+                      setForgotMode(true);
+                      setAuthError("");
+                      setForgotNotice("");
+                    }}
+                  >
+                    Mot de passe oublié ?
+                  </button>
+                </div>
+                <div style={{ display: "flex", gap: 6 }}>
+                  <input
+                    id="admin-password-input"
+                    type={showPassword ? "text" : "password"}
+                    className="v2-text-input"
+                    autoComplete="current-password"
+                    placeholder="••••••••"
+                    value={passwordInput}
+                    onChange={(e) => setPasswordInput(e.target.value)}
+                    style={{ flex: 1 }}
+                    required
+                  />
+                  <button
+                    type="button"
+                    className="btn secondary small"
+                    onClick={() => setShowPassword((s) => !s)}
+                  >
+                    {showPassword ? "Masquer" : "Afficher"}
+                  </button>
+                </div>
+              </div>
+
+              {authError && (
+                <div className="callout danger" style={{ fontSize: 13 }}>
+                  ⚠️ {authError}
+                </div>
+              )}
+
+              <button type="submit" className="btn primary" disabled={loggingIn}>
+                {loggingIn ? "Vérification en cours..." : "🔐 Ouvrir l'espace d'administration"}
+              </button>
+            </form>
+          )}
 
           <div style={{ marginTop: 16, textAlign: "center" }}>
             <button
@@ -1113,6 +1215,67 @@ export default function AdminPortalApp({
 
           {canView("system") && (
             <div style={{ display: "grid", gap: 14 }}>
+              <div className="card">
+                <h3 style={{ marginTop: 0 }}>🔐 Sécurité Admin &amp; Service Courriel</h3>
+                <p className="muted" style={{ fontSize: 12.5, marginTop: 0 }}>
+                  Par sécurité, toute modification de mot de passe passe obligatoirement par un lien de confirmation envoyé dans votre boîte e-mail ({session.email}).
+                </p>
+                <div style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "center" }}>
+                  <button
+                    type="button"
+                    className="btn secondary small"
+                    onClick={async () => {
+                      if (!session?.email) return;
+                      try {
+                        await sendPelerinPasswordReset(session.email, { redirectPath: "/admin" });
+                        showMsg(`✉️ Lien de confirmation envoyé à ${session.email} (vérifie aussi les spams).`);
+                      } catch (err) {
+                        showMsg("⚠️ " + (err?.message || "Impossible d'envoyer le lien de confirmation."));
+                      }
+                    }}
+                  >
+                    ✉️ Changer mon mot de passe admin (confirmation par e-mail)
+                  </button>
+                  <button
+                    type="button"
+                    className="btn secondary small"
+                    disabled={mailHealthBusy}
+                    onClick={async () => {
+                      setMailHealthBusy(true);
+                      try {
+                        const res = await checkMailServerHealth();
+                        setMailHealth(res);
+                      } catch {
+                        setMailHealth({ success: false, message: "Impossible de joindre /api/send-email." });
+                      } finally {
+                        setMailHealthBusy(false);
+                      }
+                    }}
+                  >
+                    {mailHealthBusy ? "Test en cours…" : "🩺 Tester le service d'envoi d'e-mails"}
+                  </button>
+                </div>
+                {mailHealth && (() => {
+                  const isLiveOk = Boolean(mailHealth.success && !mailHealth.simulated);
+                  return (
+                    <div
+                      className={`callout ${isLiveOk ? "" : "danger"}`}
+                      style={{ marginTop: 10, fontSize: 12.5 }}
+                    >
+                      <strong>{isLiveOk ? "✅ Service courriel opérationnel" : "⚠️ Action requise sur le service courriel"}</strong>
+                      <p style={{ margin: "4px 0 0" }}>
+                        {mailHealth.simulated
+                          ? "Serveur /api/send-email injoignable depuis cet environnement local (vérifie en production sur Vercel)."
+                          : (mailHealth.message || mailHealth.error)}
+                      </p>
+                      {mailHealth.senderEmail && (
+                        <small style={{ opacity: 0.85 }}>Expéditeur configuré : {mailHealth.senderEmail}</small>
+                      )}
+                    </div>
+                  );
+                })()}
+              </div>
+
               <div className="card">
                 <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8, marginBottom: 12 }}>
                   <div>

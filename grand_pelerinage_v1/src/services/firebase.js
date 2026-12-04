@@ -14,6 +14,8 @@ import {
   sendEmailVerification,
   EmailAuthProvider,
   reauthenticateWithCredential,
+  reauthenticateWithPopup,
+  deleteUser,
   updatePassword,
   updateProfile
 } from "firebase/auth";
@@ -30,6 +32,7 @@ import {
   collection,
   getDocs,
   query,
+  where,
   orderBy,
   limit,
   serverTimestamp,
@@ -413,8 +416,13 @@ async function finalizeGoogleUserProfile(user) {
     }
 
     if (user.email && (!existingCloud || !existingCloud.welcomeSent)) {
-      sendWelcomeEmail(user.email, chosenPseudo, { authProvider: "google" }).catch(() => {});
-      await syncPelerinProfile(user.uid, { welcomeSent: true });
+      sendWelcomeEmail(user.email, chosenPseudo, { authProvider: "google" })
+        .then((res) => {
+          if (res?.success && !res?.simulated) {
+            syncPelerinProfile(user.uid, { welcomeSent: true }).catch(() => {});
+          }
+        })
+        .catch(() => {});
     }
   } catch {}
 }
@@ -488,7 +496,8 @@ export async function loginWithGoogle({ preferRedirect = false } = {}) {
  * Vérifie rigoureusement l'unicité de l'e-mail et du pseudonyme.
  */
 export async function registerWithEmailPassword(email, password, displayName) {
-  if (!email || !email.includes("@")) {
+  const cleanEmail = String(email || "").trim().toLowerCase();
+  if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
     throw new Error("Veuillez renseigner une adresse e-mail valide.");
   }
   if (!password || password.length < 6) {
@@ -512,7 +521,11 @@ export async function registerWithEmailPassword(email, password, displayName) {
   }
 
   try {
-    const cred = await createUserWithEmailAndPassword(auth, email.trim(), password);
+    try {
+      auth.languageCode = "fr";
+    } catch {}
+    // Firebase garantit l'unicité stricte de l'adresse e-mail (rejette tout doublon avec auth/email-already-in-use)
+    const cred = await createUserWithEmailAndPassword(auth, cleanEmail, password);
     const user = cred.user;
 
     try {
@@ -525,14 +538,29 @@ export async function registerWithEmailPassword(email, password, displayName) {
     // 3. Initialisation du profil Cloud
     await syncPelerinProfile(user.uid, {
       profileName: cleanName,
-      email: user.email,
-      authProvider: "password",
-      welcomeSent: true
+      authProvider: "password"
     });
 
-    sendWelcomeEmail(user.email, cleanName, { authProvider: "password" }).catch(() => {});
+    // 4. Envoi de l'e-mail officiel de vérification Firebase + e-mail de bienvenue avec récapitulatif
+    let verificationSent = false;
+    try {
+      await sendEmailVerification(user);
+      verificationSent = true;
+    } catch {}
 
-    return { success: true, user };
+    let welcomeEmailSent = false;
+    try {
+      const mailRes = await Promise.race([
+        sendWelcomeEmail(user.email, cleanName, { authProvider: "password" }),
+        new Promise((resolve) => setTimeout(() => resolve({ success: false, timeout: true }), 4500))
+      ]);
+      welcomeEmailSent = Boolean(mailRes?.success && !mailRes?.simulated);
+      if (welcomeEmailSent) {
+        syncPelerinProfile(user.uid, { welcomeSent: true }).catch(() => {});
+      }
+    } catch {}
+
+    return { success: true, user, welcomeEmailSent, verificationSent };
   } catch (err) {
     const wrapped = new Error(translateAuthError(err));
     wrapped.isTranslated = true;
@@ -585,12 +613,12 @@ export async function logoutPelerin() {
 }
 
 /**
- * Réinitialisation du mot de passe par courriel (en français, avec lien de retour vers l'application)
+ * Réinitialisation du mot de passe par courriel (en français, avec lien de confirmation obligatoire par e-mail)
  */
-export async function sendPelerinPasswordReset(email) {
-  const cleanEmail = String(email || "").trim();
-  if (!cleanEmail || !cleanEmail.includes("@")) {
-    throw new Error("Veuillez saisir l'adresse e-mail de votre compte pèlerin.");
+export async function sendPelerinPasswordReset(email, { redirectPath = "/#profil" } = {}) {
+  const cleanEmail = String(email || "").trim().toLowerCase();
+  if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+    throw new Error("Veuillez saisir l'adresse e-mail valide de votre compte.");
   }
 
   if (!isFirebaseCloudActive()) {
@@ -604,22 +632,174 @@ export async function sendPelerinPasswordReset(email) {
     try {
       auth.languageCode = "fr";
     } catch {}
+    const safePath = /^\/(?!\/)/.test(String(redirectPath || "")) ? redirectPath : "/#profil";
     const continueOrigin =
       typeof window !== "undefined" &&
       (window.location.origin.startsWith("https://") || window.location.hostname === "localhost" || window.location.hostname === "127.0.0.1")
         ? window.location.origin
         : "https://jeux-eeag.vercel.app";
-    await sendPasswordResetEmail(auth, cleanEmail, {
-      url: `${continueOrigin}/#profil`,
-      handleCodeInApp: false
-    });
+    try {
+      await sendPasswordResetEmail(auth, cleanEmail, {
+        url: `${continueOrigin}${safePath}`,
+        handleCodeInApp: false
+      });
+    } catch (firstErr) {
+      const firstCode = String(firstErr?.code || "").toLowerCase();
+      if (firstCode.includes("unauthorized-continue-uri") || firstCode.includes("invalid-continue-uri")) {
+        await sendPasswordResetEmail(auth, cleanEmail);
+      } else {
+        throw firstErr;
+      }
+    }
     return { success: true };
   } catch (err) {
+    // Anti-énumération : ne jamais révéler si une adresse e-mail existe ou non dans Firebase
+    const errCode = String(err?.code || "").toLowerCase();
+    if (errCode.includes("user-not-found")) {
+      return { success: true };
+    }
     const wrapped = new Error(translateAuthError(err));
     wrapped.isTranslated = true;
     wrapped.code = err?.code;
     throw wrapped;
   }
+}
+
+/**
+ * Suppression complète et irréversible du compte pèlerin et de toutes ses données Firestore & locales.
+ * Exige une ré-authentification récente (mot de passe ou Google) avant toute suppression.
+ */
+export async function deletePelerinAccountCompletely({ currentPassword = "" } = {}) {
+  const { auth, db } = getFirebaseServices();
+  const user = auth?.currentUser;
+  if (!user || user.isAnonymous) {
+    throw new Error("Connecte-toi d'abord à ton compte pour pouvoir le supprimer.");
+  }
+
+  const uid = user.uid;
+  const hasPasswordProvider = (user.providerData || []).some((p) => p?.providerId === "password");
+  const isGoogleProvider = (user.providerData || []).some((p) => p?.providerId === "google.com");
+
+  // 1. Ré-authentification obligatoire AVANT toute suppression de données
+  try {
+    if (hasPasswordProvider && user.email) {
+      if (!currentPassword) {
+        const err = new Error("Saisis ton mot de passe actuel pour confirmer la suppression définitive.");
+        err.isTranslated = true;
+        throw err;
+      }
+      const cred = EmailAuthProvider.credential(user.email, currentPassword);
+      await reauthenticateWithCredential(user, cred);
+    } else if (isGoogleProvider) {
+      const provider = new GoogleAuthProvider();
+      provider.setCustomParameters({ prompt: "select_account" });
+      await reauthenticateWithPopup(user, provider);
+    } else {
+      const err = new Error("Par sécurité, reconnecte-toi d'abord puis relance la suppression de ton compte.");
+      err.isTranslated = true;
+      throw err;
+    }
+  } catch (err) {
+    if (err?.isTranslated) throw err;
+    const code = String(err?.code || "").toLowerCase();
+    if (code.includes("wrong-password") || code.includes("invalid-credential")) {
+      const wrapped = new Error("Mot de passe incorrect. Aucune donnée n'a été supprimée.");
+      wrapped.isTranslated = true;
+      throw wrapped;
+    }
+    const wrapped = new Error(translateAuthError(err));
+    wrapped.isTranslated = true;
+    throw wrapped;
+  }
+
+  // 2. Effacement irréversible de toutes les données associées dans Firestore (échoue avant deleteUser en cas de coupure critique)
+  const deletedCounts = { carnet: 0, notifications: 0, tokens: 0, prayers: 0, pseudos: 0, groups: 0, duels: 0, defiJean: 0 };
+  if (db) {
+    const deleteSubcollectionStrict = async (subName) => {
+      let count = 0;
+      const snap = await getDocs(collection(db, "pelerins", uid, subName));
+      for (const d of snap.docs) {
+        await deleteDoc(d.ref);
+        count += 1;
+      }
+      return count;
+    };
+
+    try {
+      deletedCounts.carnet = await deleteSubcollectionStrict("carnet");
+      deletedCounts.notifications = await deleteSubcollectionStrict("notifications");
+      deletedCounts.tokens = await deleteSubcollectionStrict("fcm_tokens");
+
+      // Prières publiées par l'utilisateur
+      const pSnap = await getDocs(query(collection(db, "prieres"), where("auteurId", "==", uid)));
+      for (const d of pSnap.docs) {
+        await deleteDoc(d.ref);
+        deletedCounts.prayers += 1;
+      }
+
+      // Pseudonymes réservés par l'utilisateur (libération pour la communauté)
+      const psSnap = await getDocs(query(collection(db, "pseudos_enregistres"), where("uid", "==", uid)));
+      for (const d of psSnap.docs) {
+        await deleteDoc(d.ref);
+        deletedCounts.pseudos += 1;
+      }
+
+      // Groupes d'église créés par l'utilisateur
+      const gSnap = await getDocs(query(collection(db, "groupes_eglise"), where("ownerUid", "==", uid)));
+      for (const d of gSnap.docs) {
+        await deleteDoc(d.ref);
+        deletedCounts.groups += 1;
+      }
+
+      // Duels bibliques créés par l'utilisateur
+      const dSnap = await getDocs(query(collection(db, "duels_bibliques"), where("creatorUid", "==", uid)));
+      for (const d of dSnap.docs) {
+        await deleteDoc(d.ref);
+        deletedCounts.duels += 1;
+      }
+
+      // Classement Défi Jean lié à cet utilisateur
+      const djSnap = await getDocs(query(collection(db, "classement_defi_jean"), where("uid", "==", uid)));
+      for (const d of djSnap.docs) {
+        await deleteDoc(d.ref);
+        deletedCounts.defiJean += 1;
+      }
+
+      // Profil principal et classement fraternel
+      await deleteDoc(doc(db, "classement_pelerins", uid));
+      await deleteDoc(doc(db, "pelerins", uid));
+    } catch {
+      const wrapped = new Error("Impossible d'effacer complètement tes données en ligne (vérifie ta connexion Internet). Ton compte n'a pas encore été supprimé : réessaie dans un instant.");
+      wrapped.isTranslated = true;
+      throw wrapped;
+    }
+  }
+
+  // 3. Suppression définitive du compte Firebase Authentication
+  try {
+    await deleteUser(user);
+  } catch (err) {
+    const code = String(err?.code || "").toLowerCase();
+    if (code.includes("requires-recent-login")) {
+      const wrapped = new Error("Par sécurité, reconnecte-toi puis relance immédiatement la suppression de ton compte.");
+      wrapped.isTranslated = true;
+      throw wrapped;
+    }
+    const wrapped = new Error(translateAuthError(err));
+    wrapped.isTranslated = true;
+    throw wrapped;
+  }
+
+  // 4. Purge totale du stockage local (y compris le carnet spirituel privé) pour cet utilisateur
+  try {
+    localStorage.removeItem("pelerinage_profile_" + uid);
+    localStorage.removeItem("pelerinage_carnet_" + uid);
+    localStorage.removeItem("pelerin_active_account");
+    localStorage.removeItem("pelerinage_welcomed");
+    sessionStorage.removeItem("pelerinage_entered_session_v1");
+  } catch {}
+
+  return { success: true, uid, deletedCounts };
 }
 
 /**
