@@ -240,38 +240,6 @@ function App() {
     } catch {}
   }, [selectedEpochId]);
 
-  // Persistance de l'onglet & du jeu actif dans le hash URL + gestion Précédent/Suivant
-  useEffect(() => {
-    // Ne pas ré-injecter de hash URL pendant l'affichage de la Landing Page sur "/"
-    if (!hasSeenLanding && (!user || user.isAnonymous)) {
-      return;
-    }
-    const effectiveGame = tab === "Jeux" ? activeGameId : "hub";
-    if (tab !== "Jeux" && activeGameId !== "hub") {
-      setActiveGameId("hub");
-    }
-    syncRouteToBrowser({
-      tab,
-      gameId: effectiveGame,
-      replace: !didSyncInitialRouteRef.current
-    });
-    didSyncInitialRouteRef.current = true;
-  }, [tab, activeGameId, hasSeenLanding, user]);
-
-  useEffect(() => {
-    const handleHashOrPop = () => {
-      const parsed = parseRouteHash(window.location.hash);
-      if (!parsed) return;
-      setTab((prev) => (prev === parsed.tab ? prev : parsed.tab));
-      setActiveGameId(parsed.tab === "Jeux" ? parsed.gameId : "hub");
-    };
-    window.addEventListener("hashchange", handleHashOrPop);
-    window.addEventListener("popstate", handleHashOrPop);
-    return () => {
-      window.removeEventListener("hashchange", handleHashOrPop);
-      window.removeEventListener("popstate", handleHashOrPop);
-    };
-  }, []);
   const currentStages = useMemo(() => {
     return EPOCH_STAGES[selectedEpochId] || EPOCH_STAGES.racines;
   }, [selectedEpochId]);
@@ -340,6 +308,39 @@ function App() {
       localStorage.setItem("pelerinage_sidebar_collapsed_v1", sidebarCollapsed ? "true" : "false");
     } catch {}
   }, [sidebarCollapsed]);
+
+  // Persistance de l'onglet & du jeu actif dans le hash URL + gestion Précédent/Suivant
+  useEffect(() => {
+    // Ne pas ré-injecter de hash URL pendant l'affichage de la Landing Page sur "/"
+    if (!hasSeenLanding && (!user || user.isAnonymous)) {
+      return;
+    }
+    const effectiveGame = tab === "Jeux" ? activeGameId : "hub";
+    if (tab !== "Jeux" && activeGameId !== "hub") {
+      setActiveGameId("hub");
+    }
+    syncRouteToBrowser({
+      tab,
+      gameId: effectiveGame,
+      replace: !didSyncInitialRouteRef.current
+    });
+    didSyncInitialRouteRef.current = true;
+  }, [tab, activeGameId, hasSeenLanding, user]);
+
+  useEffect(() => {
+    const handleHashOrPop = () => {
+      const parsed = parseRouteHash(window.location.hash);
+      if (!parsed) return;
+      setTab((prev) => (prev === parsed.tab ? prev : parsed.tab));
+      setActiveGameId(parsed.tab === "Jeux" ? parsed.gameId : "hub");
+    };
+    window.addEventListener("hashchange", handleHashOrPop);
+    window.addEventListener("popstate", handleHashOrPop);
+    return () => {
+      window.removeEventListener("hashchange", handleHashOrPop);
+      window.removeEventListener("popstate", handleHashOrPop);
+    };
+  }, []);
 
   // Statut Réseau & Mode Hors-Ligne
   const [isOnline, setIsOnline] = useState(() => (typeof navigator !== "undefined" ? navigator.onLine : true));
