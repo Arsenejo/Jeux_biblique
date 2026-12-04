@@ -234,15 +234,116 @@ function footer() {
   return "Le Grand Pèlerinage de la Bible • Église Évangélique Assemblée de la Grâce, Issia (Côte d'Ivoire).";
 }
 
-function shell(title, inner) {
-  return `<!DOCTYPE html><html lang="fr"><body style="font-family:Georgia,serif;background:#f4f8fc;color:#17324d;padding:24px;">
-    <div style="max-width:560px;margin:0 auto;background:#fff;border:1px solid #e2ebf3;border-radius:16px;padding:28px;">
-      <p style="letter-spacing:.08em;font-size:12px;color:#117a3b;">LE GRAND PÈLERINAGE</p>
-      <h1 style="font-size:22px;margin:0 0 12px;">${title}</h1>
-      ${inner}
-      <p style="font-size:12px;color:#4f6273;margin-top:28px;">${footer()}</p>
-    </div>
-  </body></html>`;
+function resolvePilgrimTitle(stagesCount = 0) {
+  if (stagesCount >= 180) return "👑 Ambassadeur de la Parole";
+  if (stagesCount >= 90) return "🕊️ Témoin Fidèle";
+  if (stagesCount >= 30) return "📜 Disciple Assidu";
+  if (stagesCount >= 5) return "🥾 Pèlerin en Marche";
+  return "🌱 Petit Explorateur";
+}
+
+function shell({
+  preheader = "",
+  badge = "LE GRAND PÈLERINAGE",
+  title = "",
+  subtitle = "",
+  inner = "",
+  ctaLabel = "",
+  ctaUrl = DEFAULT_APP_ORIGIN,
+  verseText = "Ta parole est une lampe à mes pieds, et une lumière sur mon sentier.",
+  verseRef = "Psaume 119:105"
+}) {
+  const safePreheader = escapeHtml(preheader);
+  const safeCtaUrl = safeHttpUrl(ctaUrl);
+  const ctaBlock = ctaLabel
+    ? `<table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="margin:24px 0 8px;">
+         <tr>
+           <td align="center">
+             <a href="${safeCtaUrl}" target="_blank" rel="noopener noreferrer" style="display:inline-block;background-color:#159447;background-image:linear-gradient(135deg,#159447 0%,#0f7a3a 100%);color:#ffffff;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Arial,sans-serif;font-size:15px;font-weight:700;text-decoration:none;padding:14px 28px;border-radius:12px;letter-spacing:0.01em;box-shadow:0 4px 14px rgba(21,148,71,0.28);">
+               ${ctaLabel}
+             </a>
+           </td>
+         </tr>
+         <tr>
+           <td align="center" style="padding-top:10px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Arial,sans-serif;font-size:11.5px;color:#64748b;">
+             Ou ouvre directement : <a href="${safeCtaUrl}" style="color:#0b5d99;text-decoration:underline;">${safeCtaUrl}</a>
+           </td>
+         </tr>
+       </table>`
+    : "";
+
+  return `<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>${escapeHtml(title)}</title>
+</head>
+<body style="margin:0;padding:0;background-color:#eef4fa;color:#17324d;-webkit-font-smoothing:antialiased;">
+  <div style="display:none;max-height:0;overflow:hidden;opacity:0;mso-hide:all;">${safePreheader}</div>
+  <table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="background-color:#eef4fa;padding:28px 12px;">
+    <tr>
+      <td align="center">
+        <table role="presentation" cellpadding="0" cellspacing="0" border="0" width="600" style="width:100%;max-width:600px;background-color:#ffffff;border-radius:20px;overflow:hidden;border:1px solid #d7e5f2;box-shadow:0 12px 32px rgba(7,55,99,0.09);">
+          <!-- EN-TÊTE ROYAL BLEU & ÉMERAUDE -->
+          <tr>
+            <td style="background-color:#073763;background-image:linear-gradient(135deg,#073763 0%,#0b5d99 64%,#159447 100%);padding:28px 32px 26px;text-align:center;">
+              <table role="presentation" cellpadding="0" cellspacing="0" border="0" align="center" style="margin:0 auto 14px;">
+                <tr>
+                  <td style="background-color:rgba(255,255,255,0.14);border:1px solid rgba(255,255,255,0.28);border-radius:999px;padding:6px 14px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Arial,sans-serif;font-size:11px;font-weight:700;letter-spacing:0.1em;color:#e0f2fe;text-transform:uppercase;">
+                    ✦ ${badge}
+                  </td>
+                </tr>
+              </table>
+              <h1 style="margin:0;font-family:Georgia,'Times New Roman',serif;font-size:26px;line-height:1.28;font-weight:700;color:#ffffff;">
+                ${title}
+              </h1>
+              ${subtitle ? `<p style="margin:8px 0 0;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Arial,sans-serif;font-size:14px;line-height:1.5;color:#dbeafe;">${subtitle}</p>` : ""}
+            </td>
+          </tr>
+
+          <!-- CORPS DU MESSAGE -->
+          <tr>
+            <td style="padding:28px 32px 20px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Arial,sans-serif;font-size:15px;line-height:1.65;color:#1e3a56;">
+              ${inner}
+              ${ctaBlock}
+
+              <!-- VERSET DE MÉDITATION (LSG 1910) -->
+              <table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="margin-top:24px;background-color:#fbfaf5;border:1px solid #efe6cf;border-left:4px solid #c8963e;border-radius:12px;">
+                <tr>
+                  <td style="padding:16px 18px;">
+                    <p style="margin:0;font-family:Georgia,'Times New Roman',serif;font-size:14.5px;line-height:1.6;font-style:italic;color:#334155;">
+                      « ${verseText} »
+                    </p>
+                    <p style="margin:6px 0 0;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Arial,sans-serif;font-size:12px;font-weight:700;color:#9a6b1f;letter-spacing:0.03em;">
+                      — ${verseRef} (Louis Segond 1910)
+                    </p>
+                  </td>
+                </tr>
+              </table>
+            </td>
+          </tr>
+
+          <!-- PIED DE PAGE OFFICIEL DE L'ÉGLISE -->
+          <tr>
+            <td style="background-color:#f8fbfe;border-top:1px solid #e2ecf5;padding:20px 28px;text-align:center;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Arial,sans-serif;">
+              <p style="margin:0 0 4px;font-size:13px;font-weight:700;color:#073763;">
+                ✝ Église Évangélique Assemblée de la Grâce
+              </p>
+              <p style="margin:0 0 8px;font-size:12px;color:#4f6273;">
+                Issia, Côte d'Ivoire · Compagnon biblique gratuit &amp; sans publicité
+              </p>
+              <p style="margin:0;font-size:11px;color:#64748b;line-height:1.5;">
+                ${footer()}
+              </p>
+            </td>
+          </tr>
+        </table>
+      </td>
+    </tr>
+  </table>
+</body>
+</html>`;
 }
 
 function buildMessage(body) {
@@ -263,26 +364,70 @@ function buildMessage(body) {
       toEmail,
       toName: cleanName,
       subject: "Bienvenue dans Le Grand Pèlerinage de la Bible — Tes identifiants",
-      htmlContent: shell(
-        `Paix et grâce, ${name}`,
-        `<p>Bienvenue dans la famille du <strong>Grand Pèlerinage de la Bible</strong> ! Ton compte est créé et ta progression sera sauvegardée sur tous tes appareils.</p>
-         <div style="background:#f0f9ff;border:1px solid #bae6fd;border-left:4px solid #159447;border-radius:12px;padding:16px 18px;margin:18px 0;">
-           <p style="margin:0 0 8px;font-weight:bold;color:#0c2742;font-size:14px;">🔐 Tes identifiants de connexion</p>
-           <p style="margin:4px 0;font-size:14px;"><strong>Nom / Pseudo unique :</strong> ${name}</p>
-           <p style="margin:4px 0;font-size:14px;"><strong>Adresse e-mail :</strong> ${safeEmail}</p>
-           <p style="margin:4px 0;font-size:14px;"><strong>Méthode de connexion :</strong> ${authLabel}</p>
-           <p style="margin:10px 0 0;font-size:12px;color:#475569;">
-             ${isGoogle
-               ? "Utilise simplement le bouton « Continuer avec Google » avec cette adresse pour te reconnecter en 1 clic."
-               : "Par mesure de sécurité, ton mot de passe est chiffré et n'est jamais envoyé en clair par courriel. En cas d'oubli, clique sur « Mot de passe oublié ? » sur l'écran de connexion pour en choisir un nouveau."}
-           </p>
-         </div>
-         <p style="margin:16px 0;">
-           <a href="${loginUrl}" style="display:inline-block;background:#159447;color:#ffffff;text-decoration:none;font-weight:bold;padding:12px 20px;border-radius:10px;">Accéder à mon Pèlerinage →</a>
-         </p>
-         <p style="font-size:13px;color:#334155;">Tu as désormais un accès gratuit et illimité aux <strong>272 étapes bibliques</strong>, aux <strong>17 mini-jeux</strong> (dont l'Épreuve des Béréens et le Bouclier de la Foi), au Jardin de la Parole et à la Fraternité.</p>
-         <blockquote style="margin:18px 0 0;padding-left:12px;border-left:3px solid #cbd5e1;font-style:italic;">« Ta parole est une lampe à mes pieds, et une lumière sur mon sentier. » — Psaume 119:105</blockquote>`
-      )
+      htmlContent: shell({
+        preheader: `Bienvenue ${cleanName} ! Retrouve tes identifiants et commence ton parcours biblique.`,
+        badge: "BIENVENUE SUR LE SENTIER",
+        title: `Paix et grâce, ${name}`,
+        subtitle: "Ton compte pèlerin est activé et synchronisé sur tous tes appareils.",
+        ctaLabel: "Accéder à mon Pèlerinage →",
+        ctaUrl: loginUrl,
+        verseText: "Ta parole est une lampe à mes pieds, et une lumière sur mon sentier.",
+        verseRef: "Psaume 119:105",
+        inner: `
+          <p style="margin:0 0 16px;">
+            Quelle joie de t'accueillir dans la famille du <strong>Grand Pèlerinage de la Bible</strong> ! Ta progression, tes versets mémorisés et ton carnet spirituel sont désormais sauvegardés en toute sécurité.
+          </p>
+
+          <!-- CARTE IDENTIFIANTS DE CONNEXION -->
+          <table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="background-color:#f0f9ff;border:1px solid #bae6fd;border-left:4px solid #159447;border-radius:14px;margin:18px 0;">
+            <tr>
+              <td style="padding:18px 20px;">
+                <p style="margin:0 0 12px;font-size:14px;font-weight:800;color:#073763;letter-spacing:0.02em;">
+                  🔐 Tes identifiants de connexion
+                </p>
+                <table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="font-size:13.5px;color:#1e3a56;">
+                  <tr>
+                    <td style="padding:5px 0;color:#475569;width:44%;"><strong>Nom / Pseudo unique</strong></td>
+                    <td style="padding:5px 0;font-weight:700;color:#073763;">${name}</td>
+                  </tr>
+                  <tr>
+                    <td style="padding:5px 0;color:#475569;border-top:1px solid #dbeafe;"><strong>Adresse e-mail</strong></td>
+                    <td style="padding:5px 0;font-weight:700;color:#073763;border-top:1px solid #dbeafe;">${safeEmail}</td>
+                  </tr>
+                  <tr>
+                    <td style="padding:5px 0;color:#475569;border-top:1px solid #dbeafe;"><strong>Méthode d'accès</strong></td>
+                    <td style="padding:5px 0;font-weight:700;color:#159447;border-top:1px solid #dbeafe;">${authLabel}</td>
+                  </tr>
+                </table>
+                <p style="margin:12px 0 0;padding-top:10px;border-top:1px dashed #93c5fd;font-size:12px;line-height:1.5;color:#475569;">
+                  ${isGoogle
+                    ? "Utilise simplement le bouton « Continuer avec Google » avec cette adresse pour te reconnecter en 1 clic."
+                    : "Par mesure de sécurité, ton mot de passe est chiffré et n'est jamais envoyé en clair par courriel. En cas d'oubli, clique sur « Mot de passe oublié ? » sur l'écran de connexion pour recevoir un lien de confirmation."}
+                </p>
+              </td>
+            </tr>
+          </table>
+
+          <!-- 3 PILIERS DÉBLOQUÉS -->
+          <table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="margin:18px 0 6px;">
+            <tr>
+              <td width="33.3%" align="center" style="padding:12px 6px;background-color:#f8fbfe;border:1px solid #e2ecf5;border-radius:12px;">
+                <div style="font-size:20px;font-weight:800;color:#073763;">272</div>
+                <div style="font-size:11.5px;color:#475569;margin-top:2px;">Étapes bibliques</div>
+              </td>
+              <td width="8"></td>
+              <td width="33.3%" align="center" style="padding:12px 6px;background-color:#f0fdf4;border:1px solid #bbf7d0;border-radius:12px;">
+                <div style="font-size:20px;font-weight:800;color:#159447;">17</div>
+                <div style="font-size:11.5px;color:#166534;margin-top:2px;">Mini-jeux &amp; Pack Vérité</div>
+              </td>
+              <td width="8"></td>
+              <td width="33.3%" align="center" style="padding:12px 6px;background-color:#fffbeb;border:1px solid #fde68a;border-radius:12px;">
+                <div style="font-size:20px;font-weight:800;color:#b45309;">66</div>
+                <div style="font-size:11.5px;color:#92400e;margin-top:2px;">Livres LSG 1910</div>
+              </td>
+            </tr>
+          </table>`
+      })
     };
   }
 
@@ -293,14 +438,83 @@ function buildMessage(body) {
     const pearls = Math.min(5000, Math.max(0, Number(body.stats?.pearls) || 0));
     const stagesCount = Math.min(400, Math.max(0, Number(body.stats?.stagesCount) || 0));
     const versesCount = Math.min(500, Math.max(0, Number(body.stats?.versesCount) || 0));
+    const totalStages = 272;
+    const pct = Math.min(100, Math.max(1, Math.round((stagesCount / totalStages) * 100)));
+    const rankLabel = resolvePilgrimTitle(stagesCount);
+    const stagesWord = stagesCount > 1 ? "étapes" : "étape";
     return {
       toEmail,
       toName: cleanName,
-      subject: sanitizeHeaderText(`Ton récapitulatif spirituel — ${stagesCount} étape(s)`, 120),
-      htmlContent: shell(
-        `Trace de ton pèlerinage, ${name}`,
-        `<p>${stagesCount} étapes · ${versesCount} versets au jardin · ${xp} XP · ${pearls} perles.</p>`
-      )
+      subject: sanitizeHeaderText(`Ton récapitulatif spirituel — ${stagesCount} ${stagesWord}`, 120),
+      htmlContent: shell({
+        preheader: `${cleanName} : ${stagesCount} ${stagesWord}, ${versesCount} versets au jardin, ${xp} XP et ${pearls} perles.`,
+        badge: "RÉCAPITULATIF SPIRITUEL",
+        title: `Trace de ton pèlerinage, ${name}`,
+        subtitle: `Rang actuel : ${rankLabel}`,
+        ctaLabel: "Poursuivre mon Pèlerinage →",
+        ctaUrl: `${DEFAULT_APP_ORIGIN}/#parcours`,
+        verseText: "Je cours vers le but, pour remporter le prix de la vocation céleste de Dieu en Jésus-Christ.",
+        verseRef: "Philippiens 3:14",
+        inner: `
+          <p style="margin:0 0 18px;">
+            Voici un instantané lumineux de ta marche dans les Écritures. Chaque étape et chaque verset médité est une semence précieuse dans ton cœur.
+          </p>
+
+          <!-- BARRE DE PROGRESSION GLOBALE -->
+          <table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="background-color:#f8fbfe;border:1px solid #dbe7f2;border-radius:14px;margin-bottom:18px;">
+            <tr>
+              <td style="padding:16px 18px;">
+                <table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%">
+                  <tr>
+                    <td style="font-size:13px;font-weight:700;color:#073763;">Avancement sur le Grand Sentier</td>
+                    <td align="right" style="font-size:13px;font-weight:800;color:#159447;">${stagesCount} / ${totalStages} (${pct}%)</td>
+                  </tr>
+                </table>
+                <table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="margin-top:8px;background-color:#e2ecf5;border-radius:999px;overflow:hidden;">
+                  <tr>
+                    <td width="${pct}%" style="height:10px;background-color:#159447;background-image:linear-gradient(90deg,#159447,#34d399);border-radius:999px;font-size:1px;line-height:1px;">&nbsp;</td>
+                    <td width="${100 - pct}%" style="height:10px;font-size:1px;line-height:1px;">&nbsp;</td>
+                  </tr>
+                </table>
+              </td>
+            </tr>
+          </table>
+
+          <!-- GRILLE 2x2 DES INDICATEURS CLÉS -->
+          <table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="margin-bottom:16px;">
+            <tr>
+              <td width="48%" style="background-color:#f0f9ff;border:1px solid #bae6fd;border-radius:14px;padding:16px;text-align:center;">
+                <div style="font-size:22px;margin-bottom:4px;">🧭</div>
+                <div style="font-size:24px;font-weight:800;color:#073763;line-height:1.1;">${stagesCount}</div>
+                <div style="font-size:12px;font-weight:600;color:#475569;margin-top:4px;">${stagesCount > 1 ? "Étapes accomplies" : "Étape accomplie"}</div>
+              </td>
+              <td width="4%"></td>
+              <td width="48%" style="background-color:#f0fdf4;border:1px solid #bbf7d0;border-radius:14px;padding:16px;text-align:center;">
+                <div style="font-size:22px;margin-bottom:4px;">🌱</div>
+                <div style="font-size:24px;font-weight:800;color:#159447;line-height:1.1;">${versesCount}</div>
+                <div style="font-size:12px;font-weight:600;color:#166534;margin-top:4px;">Versets au jardin</div>
+              </td>
+            </tr>
+            <tr><td colspan="3" style="height:12px;font-size:1px;line-height:1px;">&nbsp;</td></tr>
+            <tr>
+              <td width="48%" style="background-color:#fffbeb;border:1px solid #fde68a;border-radius:14px;padding:16px;text-align:center;">
+                <div style="font-size:22px;margin-bottom:4px;">✨</div>
+                <div style="font-size:24px;font-weight:800;color:#b45309;line-height:1.1;">${xp} XP</div>
+                <div style="font-size:12px;font-weight:600;color:#92400e;margin-top:4px;">Expérience spirituelle</div>
+              </td>
+              <td width="4%"></td>
+              <td width="48%" style="background-color:#f5f3ff;border:1px solid #ddd6fe;border-radius:14px;padding:16px;text-align:center;">
+                <div style="font-size:22px;margin-bottom:4px;">💎</div>
+                <div style="font-size:24px;font-weight:800;color:#5b21b6;line-height:1.1;">${pearls}</div>
+                <div style="font-size:12px;font-weight:600;color:#6d28d9;margin-top:4px;">Perles de sagesse</div>
+              </td>
+            </tr>
+          </table>
+
+          <p style="margin:8px 0 0;font-size:13.5px;color:#475569;text-align:center;">
+            Ta fidélité réjouit le cœur de Dieu. Reviens quand tu le souhaites pour découvrir la prochaine étape ou relever le <strong>Défi du Jour</strong> !
+          </p>`
+      })
     };
   }
 
@@ -316,17 +530,55 @@ function buildMessage(body) {
     const cleanInviter = sanitizeHeaderText(body.inviterName || "Un pèlerin", 50) || "Un pèlerin";
     const friend = escapeHtml(cleanFriend);
     const inviter = escapeHtml(cleanInviter);
-    const note = custom ? `<p><em>${escapeHtml(custom)}</em></p>` : "";
+    const inviterStages = Math.min(400, Math.max(0, Number(body.inviterStats?.stagesCount) || 0));
+    const inviterXp = Math.min(100000, Math.max(0, Number(body.inviterStats?.xp) || 0));
+    const note = custom
+      ? `<table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="background-color:#f0f9ff;border:1px solid #bae6fd;border-left:4px solid #0b5d99;border-radius:12px;margin:18px 0;">
+           <tr>
+             <td style="padding:14px 18px;">
+               <p style="margin:0 0 4px;font-size:11.5px;font-weight:700;color:#0b5d99;text-transform:uppercase;letter-spacing:0.06em;">💬 Mot personnel de ${inviter}</p>
+               <p style="margin:0;font-family:Georgia,'Times New Roman',serif;font-style:italic;font-size:14.5px;color:#0c2742;">« ${escapeHtml(custom)} »</p>
+             </td>
+           </tr>
+         </table>`
+      : "";
+    const inviterProgressBadge =
+      inviterStages > 0 || inviterXp > 0
+        ? `<p style="margin:0 0 16px;padding:10px 14px;background-color:#f0fdf4;border:1px solid #bbf7d0;border-radius:10px;font-size:13px;color:#166534;">
+             🌿 <strong>${inviter}</strong> a déjà parcouru <strong>${inviterStages} étape(s)</strong> (${inviterXp} XP) et t'invite à marcher ensemble !
+           </p>`
+        : "";
     const href = safeHttpUrl(body.inviteUrl);
     return {
       toEmail,
       toName: cleanFriend,
       subject: sanitizeHeaderText(`${cleanInviter} t'invite au Grand Pèlerinage`, 120),
-      htmlContent: shell(
-        `${inviter} t'invite à marcher`,
-        `<p>Bonjour ${friend},</p><p>${inviter} te propose Le Grand Pèlerinage de la Bible.</p>${note}
-         <p><a href="${href}">Rejoindre le pèlerinage</a></p>`
-      )
+      htmlContent: shell({
+        preheader: `${cleanInviter} t'invite à découvrir Le Grand Pèlerinage de la Bible (gratuit & sans pub).`,
+        badge: "INVITATION FRATERNELLE",
+        title: `${inviter} t'invite à marcher`,
+        subtitle: "Un voyage interactif, paisible et gratuit au cœur des Écritures",
+        ctaLabel: "Rejoindre le Pèlerinage gratuitement →",
+        ctaUrl: href,
+        verseText: "Voici, oh ! qu'il est agréable, qu'il est doux pour des frères de demeurer ensemble !",
+        verseRef: "Psaume 133:1",
+        inner: `
+          <p style="margin:0 0 14px;">Bonjour <strong>${friend}</strong>,</p>
+          <p style="margin:0 0 16px;">
+            <strong>${inviter}</strong> souhaite partager avec toi <strong>Le Grand Pèlerinage de la Bible</strong> — une application évangélique gratuite pour explorer la Parole de Dieu avec joie.
+          </p>
+          ${inviterProgressBadge}
+          ${note}
+          <table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="background-color:#f8fbfe;border:1px solid #e2ecf5;border-radius:14px;margin:16px 0 6px;">
+            <tr>
+              <td style="padding:16px 18px;font-size:13.5px;color:#1e3a56;line-height:1.7;">
+                <div>✅ <strong>272 étapes bibliques</strong> de la Genèse à l'Apocalypse (Louis Segond 1910)</div>
+                <div>✅ <strong>17 mini-jeux de discernement</strong> (Béréens, Bouclier de la Foi, Paraboles, Atlas…)</div>
+                <div>✅ <strong>100 % gratuit, sans publicité</strong> et accessible sur téléphone comme sur ordinateur</div>
+              </td>
+            </tr>
+          </table>`
+      })
     };
   }
 
