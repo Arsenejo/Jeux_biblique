@@ -74,16 +74,23 @@ export async function sendBrevoEmail(payload) {
     } catch {
       /* session hors-ligne ou anonyme */
     }
-    const response = await fetch("/api/send-email", {
-      method: "POST",
-      headers,
-      body: JSON.stringify(payload)
-    });
-    const data = await response.json().catch(() => ({}));
-    if (!response.ok) {
-      return { success: false, error: data.error || "Envoi impossible." };
+    const controller = typeof AbortController !== "undefined" ? new AbortController() : null;
+    const timeoutId = controller ? setTimeout(() => controller.abort(), 15000) : null;
+    try {
+      const response = await fetch("/api/send-email", {
+        method: "POST",
+        headers,
+        body: JSON.stringify(payload),
+        ...(controller ? { signal: controller.signal } : {})
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        return { success: false, error: data.error || "Envoi impossible." };
+      }
+      return data;
+    } finally {
+      if (timeoutId) clearTimeout(timeoutId);
     }
-    return data;
   } catch {
     return {
       success: true,

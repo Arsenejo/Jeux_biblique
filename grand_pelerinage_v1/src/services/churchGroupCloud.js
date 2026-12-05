@@ -29,6 +29,14 @@ export const COLLECTIVE_CHALLENGES = [
 function generateRandomGroupCode() {
   const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
   let code = "";
+  if (typeof crypto !== "undefined" && typeof crypto.getRandomValues === "function") {
+    const bytes = new Uint8Array(6);
+    crypto.getRandomValues(bytes);
+    for (let i = 0; i < 6; i += 1) {
+      code += alphabet[bytes[i] % alphabet.length];
+    }
+    return code;
+  }
   for (let i = 0; i < 6; i += 1) {
     code += alphabet[Math.floor(Math.random() * alphabet.length)];
   }
@@ -104,19 +112,26 @@ export async function joinCloudChurchGroup({ code, memberName = "Pèlerin", memb
         if (!snap.exists()) return null;
         const data = snap.data();
         const existingMembers = Array.isArray(data.members) ? data.members : [];
-        const already = existingMembers.some((m) => (m.uid && m.uid === currentUid) || m.name === cleanMemberName);
+        const already = existingMembers.some((m) => m.uid && m.uid === currentUid);
+        if (!already && existingMembers.length >= 50) {
+          throw Object.assign(new Error("Ce groupe a atteint sa capacité maximale de 50 membres."), { isCapacityError: true });
+        }
         const updatedMembers = already
           ? existingMembers.map((m) =>
-              (m.uid && m.uid === currentUid) || m.name === cleanMemberName
+              m.uid && m.uid === currentUid
                 ? { ...m, uid: currentUid, name: cleanMemberName, xp: memberStats.xp || m.xp || 0, memorized: memberStats.memorized || m.memorized || 0 }
                 : m
             )
-          : [...existingMembers.slice(0, 49), { uid: currentUid, name: cleanMemberName, role: "membre", xp: memberStats.xp || 0, memorized: memberStats.memorized || 0 }];
+          : [...existingMembers, { uid: currentUid, name: cleanMemberName, role: "membre", xp: memberStats.xp || 0, memorized: memberStats.memorized || 0 }];
 
         tx.update(ref, { members: updatedMembers, updatedAt: serverTimestamp() });
         return { ...data, members: updatedMembers };
       });
-    } catch {}
+    } catch (err) {
+      if (err?.isCapacityError) {
+        return { ok: false, error: err.message };
+      }
+    }
   }
 
   const groupRecord = remoteGroup || {

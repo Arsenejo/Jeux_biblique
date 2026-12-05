@@ -169,22 +169,15 @@ export function reconcilePelerinData(localData = {}, cloudData = {}) {
     }
   });
 
-  // 6. Lampes de foi (Vies)
-  const mergedLampes = typeof localSaved.lampes === "number"
-    ? localSaved.lampes
-    : (typeof cloudSaved.lampes === "number" ? cloudSaved.lampes : 5);
+  // 6. Lampes de foi (Vies) : fusion prudente (évite d'écraser une session cloud plus riche)
+  const localLampes = typeof localSaved.lampes === "number" ? Math.min(5, Math.max(0, localSaved.lampes)) : null;
+  const cloudLampes = typeof cloudSaved.lampes === "number" ? Math.min(5, Math.max(0, cloudSaved.lampes)) : null;
+  const mergedLampes = localLampes !== null && cloudLampes !== null
+    ? Math.max(localLampes, cloudLampes)
+    : (localLampes !== null ? localLampes : (cloudLampes !== null ? cloudLampes : 5));
 
-  // Conserver la compatibilité à la fois pour un dictionnaire clé-valeur et un tableau
-  const isArraySource = Array.isArray(localSaved.leitnerCards) || Array.isArray(cloudSaved.leitnerCards);
-  let finalLeitnerCards;
-  if (isArraySource) {
-    finalLeitnerCards = Object.values(mergedCards);
-    Object.keys(mergedCards).forEach((k) => {
-      finalLeitnerCards[k] = mergedCards[k];
-    });
-  } else {
-    finalLeitnerCards = { ...mergedCards };
-  }
+  // Toujours stocker les cartes Leitner sous forme d'objet clé-valeur propre (JSON-safe, compatible progression.js)
+  const finalLeitnerCards = { ...mergedCards };
 
   const mergedStars = Math.max(Number(localSaved.stars) || 0, Number(cloudSaved.stars) || 0);
   const mergedChests = Array.from(
@@ -227,9 +220,24 @@ export function reconcilePelerinData(localData = {}, cloudData = {}) {
     localSaved.accessibility || cloudSaved.accessibility
       ? { ...(cloudSaved.accessibility || {}), ...(localSaved.accessibility || {}) }
       : undefined;
+  const cleanNonEmpty = (obj) => {
+    const out = {};
+    if (obj && typeof obj === "object" && !Array.isArray(obj)) {
+      Object.entries(obj).forEach(([k, v]) => {
+        if (v !== undefined && v !== null && v !== "") out[k] = v;
+      });
+    }
+    return out;
+  };
+  const mergedProfileDetails =
+    localSaved.profileDetails || cloudSaved.profileDetails
+      ? { ...cleanNonEmpty(cloudSaved.profileDetails), ...cleanNonEmpty(localSaved.profileDetails) }
+      : undefined;
   const mergedPedagogicalProfile = localSaved.pedagogicalProfile || cloudSaved.pedagogicalProfile;
 
   const resultSaved = {
+    ...cloudSaved,
+    ...localSaved,
     completedStages: mergedStages,
     xp: mergedXp,
     pearls: mergedPearls,
@@ -243,6 +251,7 @@ export function reconcilePelerinData(localData = {}, cloudData = {}) {
     ...(mergedChests.length > 0 ? { unlockedChests: mergedChests } : {}),
     ...(mergedPlayedCharacters.length > 0 ? { playedCharacters: mergedPlayedCharacters } : {}),
     ...(mergedAccessibility ? { accessibility: mergedAccessibility } : {}),
+    ...(mergedProfileDetails ? { profileDetails: mergedProfileDetails } : {}),
     ...(Object.keys(mergedMemorization).length > 0 ? { memorizationCards: mergedMemorization } : {}),
     ...(Object.keys(mergedDailyChallenge).length > 0 ? { dailyChallengeHistory: mergedDailyChallenge } : {}),
     ...(Object.keys(mergedGameStats).length > 0 ? { gameStats: mergedGameStats } : {}),

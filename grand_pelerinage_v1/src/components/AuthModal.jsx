@@ -79,7 +79,7 @@ export function AuthModal({ isOpen, onClose, onAuthSuccess, onPlayAsGuest, notif
       return;
     }
 
-    if (mode === "register" && confirmPassword && password !== confirmPassword) {
+    if (mode === "register" && password !== confirmPassword) {
       setError("Les deux mots de passe ne correspondent pas. Vérifie ta saisie.");
       return;
     }
@@ -149,7 +149,7 @@ export function AuthModal({ isOpen, onClose, onAuthSuccess, onPlayAsGuest, notif
         className="modal-card auth-modal-card"
         role="dialog"
         aria-modal="true"
-        aria-label="Authentification du pèlerin"
+        aria-labelledby="auth-modal-title"
         onClick={(e) => e.stopPropagation()}
       >
         <button
@@ -169,7 +169,7 @@ export function AuthModal({ isOpen, onClose, onAuthSuccess, onPlayAsGuest, notif
           <span className="auth-eyebrow">
             COMPTE PÈLERIN MULTI-APPAREILS
           </span>
-          <h2 className="auth-main-title">
+          <h2 id="auth-modal-title" className="auth-main-title">
             {mode === "login" && "Retrouve ton parcours"}
             {mode === "register" && "Crée ton compte pèlerin"}
             {mode === "forgot" && "Récupération de mot de passe"}
@@ -234,7 +234,7 @@ export function AuthModal({ isOpen, onClose, onAuthSuccess, onPlayAsGuest, notif
 
         {/* ALERTE D'ERREUR BIENVEILLANTE SANS AUCUN TERME TECHNIQUE */}
         {error && (
-          <div className="auth-alert-box error" role="alert">
+          <div id="auth-modal-error" className="auth-alert-box error" role="alert">
             <div className="auth-alert-row">
               <AlertCircle size={17} className="alert-icon" />
               <span>{error}</span>
@@ -307,6 +307,8 @@ export function AuthModal({ isOpen, onClose, onAuthSuccess, onPlayAsGuest, notif
                 type="email"
                 required
                 autoComplete="email"
+                aria-invalid={Boolean(error)}
+                aria-describedby={error ? "auth-modal-error" : undefined}
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 placeholder="nom.pelerin@exemple.fr"

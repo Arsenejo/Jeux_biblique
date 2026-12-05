@@ -11,9 +11,13 @@ export const EPHEMERAL_USER_STORAGE_KEYS = [
   "pelerinage_profile_local",
   "pelerinage_progress",
   "pelerinage_notif_inbox_v2",
+  "pelerinage_notif_prefs_v2",
   "pelerinage_church_group_v2",
+  "pelerinage_groupe_local",
+  "pelerinage_carnet_local",
   "pelerinage_prieres_signalees",
-  "pelerin_active_account"
+  "pelerin_active_account",
+  "pelerin_local_uuid"
 ];
 
 /**

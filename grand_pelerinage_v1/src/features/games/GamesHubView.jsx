@@ -39,7 +39,8 @@ import {
   getDynamicWordPairsPool,
   getDynamicListenPool
 } from "../../services/gamesEngine.js";
-import { speakFrench, playSfx } from "../../services/audioSpeech.js";
+import { speakFrench, stopSpeech, playSfx } from "../../services/audioSpeech.js";
+import ErrorBoundary from "../../components/ErrorBoundary.jsx";
 import { loadGamesAdminConfig } from "../../services/adminAnalytics.js";
 import {
   canGuestPlayMiniGame,
@@ -229,6 +230,7 @@ export default function GamesHubView({
   // 9. Parcours Personnages state
   const [charIdx, setCharIdx] = useState(0);
   const [charQuizIdx, setCharQuizIdx] = useState(0);
+  const [charQuizCompleted, setCharQuizCompleted] = useState(false);
   const [charFeedback, setCharFeedback] = useState("");
   const currentCharacter = useMemo(() => getCharacterJourney(charIdx), [charIdx]);
 
@@ -304,7 +306,11 @@ export default function GamesHubView({
   };
 
   const handlePairRightClick = (rightItem) => {
-    if (!selectedLeftId || matchedIds.includes(rightItem.id)) return;
+    if (matchedIds.includes(rightItem.id)) return;
+    if (!selectedLeftId) {
+      setPairFeedback("👉 Choisis d'abord un élément dans la colonne de gauche.");
+      return;
+    }
     if (selectedLeftId === rightItem.id) {
       const nextMatched = [...matchedIds, rightItem.id];
       setMatchedIds(nextMatched);
@@ -387,7 +393,7 @@ export default function GamesHubView({
                 🎮 {visibleGames.length} Jeux Bibliques V2.1
                 {gamesAdminCfg?.xpMultiplier > 1 ? ` · ⚡ Bonus ${gamesAdminCfg.xpMultiplier}x` : ""}
               </span>
-              <h2 style={{ marginTop: 8, marginBottom: 6 }}>Espace Jeux Bibliques</h2>
+              <h1 style={{ marginTop: 8, marginBottom: 6, fontSize: "clamp(1.35rem, 2.5vw, 1.85rem)" }}>Espace Jeux Bibliques</h1>
               <p className="muted" style={{ margin: 0 }}>
                 Découvrir, discerner, mémoriser, pratiquer et partager la Parole (Louis Segond 1910).
               </p>
@@ -536,6 +542,7 @@ export default function GamesHubView({
                       key={i}
                       type="text"
                       className="v2-blank-input"
+                      aria-label={`Mot manquant n° ${mvChallenge.blanks.findIndex((b) => b.idx === part.idx) + 1}`}
                       placeholder="..."
                       value={mvBlankInputs[mvChallenge.blanks.findIndex((b) => b.idx === part.idx)] || ""}
                       onChange={(e) => {
@@ -752,8 +759,11 @@ export default function GamesHubView({
           </div>
           <div style={{ marginTop: 14, display: "flex", gap: 10 }}>
             <button
+              type="button"
               className="btn primary"
+              disabled={Boolean(chronoResult?.valid)}
               onClick={() => {
+                if (chronoResult?.valid) return;
                 const res = evaluateChronologyOrder(chronoRound, chronoOrderIds);
                 setChronoResult(res);
                 if (res.valid) {
@@ -764,7 +774,7 @@ export default function GamesHubView({
                 }
               }}
             >
-              Vérifier l'ordre
+              {chronoResult?.valid ? "✅ Chronologie validée" : "Vérifier l'ordre"}
             </button>
           </div>
           {chronoResult && (
@@ -947,9 +957,11 @@ export default function GamesHubView({
             </div>
           )}
           <button
+            type="button"
             className="btn secondary small"
             style={{ marginTop: 12 }}
             onClick={() => {
+              stopSpeech();
               setListenIdx((i) => (i + 1) % listenPool.length);
               setListenResult(null);
               setListenTranscriptVisible(false);
@@ -969,9 +981,23 @@ export default function GamesHubView({
           </div>
           {dailyFinished ? (
             <div className="callout success">
-              <h3>☀️ Défi du Jour terminé !</h3>
+              <h3>{dailyDoneToday ? "☀️ Mode entraînement terminé !" : "☀️ Défi du Jour terminé !"}</h3>
               <p>Score : <strong>{dailyScore} / {dailyData.questions.length}</strong></p>
-              <p style={{ margin: 0 }}>Récompense du jour : +{dailyData.recompense.xp} XP · +{dailyData.recompense.perles} 💎</p>
+              <p style={{ margin: "0 0 12px" }}>
+                {dailyDoneToday
+                  ? "Défi déjà validé aujourd'hui · Mode entraînement (sans nouveau point ajouté)"
+                  : `Récompense du jour : +${dailyData.recompense.xp} XP · +${dailyData.recompense.perles} 💎`}
+              </p>
+              <button
+                type="button"
+                className="btn secondary small"
+                onClick={() => {
+                  setActiveGame("hub");
+                  onActiveGameChange?.("hub");
+                }}
+              >
+                ← Revenir à l'Espace Jeux
+              </button>
             </div>
           ) : (
             <div>
@@ -1098,11 +1124,17 @@ export default function GamesHubView({
                     {encodeDuelInvitePayload({ code: duelSession.code, challengerName: pelerinName, score: duelScore, total: duelSession.questions.length })}
                   </code>
                   <button
+                    type="button"
                     className="btn secondary small"
-                    onClick={() => {
+                    onClick={async () => {
                       const tok = encodeDuelInvitePayload({ code: duelSession.code, challengerName: pelerinName, score: duelScore, total: duelSession.questions.length });
-                      navigator.clipboard?.writeText(tok);
-                      onToast?.("📋 Jeton de duel copié !");
+                      try {
+                        if (!navigator.clipboard?.writeText) throw new Error("clipboard_unavailable");
+                        await navigator.clipboard.writeText(tok);
+                        onToast?.("📋 Jeton de duel copié !");
+                      } catch {
+                        onToast?.("⚠️ Copie automatique bloquée — sélectionne le jeton manuellement.");
+                      }
                     }}
                   >
                     Copier le jeton
@@ -1169,10 +1201,12 @@ export default function GamesHubView({
             {CHARACTER_JOURNEYS_DATA.map((c, idx) => (
               <button
                 key={c.id}
+                type="button"
                 className={`btn small ${charIdx === idx ? "primary" : "secondary"}`}
                 onClick={() => {
                   setCharIdx(idx);
                   setCharQuizIdx(0);
+                  setCharQuizCompleted(false);
                   setCharFeedback("");
                 }}
               >
@@ -1188,15 +1222,31 @@ export default function GamesHubView({
             <p><strong>Enseignement :</strong> {currentCharacter.enseignements}</p>
             <div style={{ display: "grid", gap: 6, marginTop: 8 }}>
               {currentCharacter.versets.map((v) => (
-                <div key={v.ref} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, background: "rgba(255,255,255,0.5)", padding: "8px 10px", borderRadius: 8 }}>
+                <div key={v.ref} className="character-verse-row">
                   <span style={{ fontSize: 13 }}><strong>{v.ref} :</strong> « {v.texte} »</span>
-                  <button className="btn secondary small" onClick={() => onAnchorVerse?.(v.ref, v.texte, currentCharacter.nom)}>🌱 Retenir</button>
+                  <button type="button" className="btn secondary small" onClick={() => onAnchorVerse?.(v.ref, v.texte, currentCharacter.nom)}>🌱 Retenir</button>
                 </div>
               ))}
             </div>
           </div>
 
-          {currentCharacter.questions?.[charQuizIdx] && (
+          {charQuizCompleted ? (
+            <div className="callout success">
+              <strong>🏆 Portrait de {currentCharacter.nom} maîtrisé !</strong>
+              <p style={{ margin: "6px 0 10px" }}>Tu as complété toutes les questions de ce parcours biographique.</p>
+              <button
+                type="button"
+                className="btn secondary small"
+                onClick={() => {
+                  setCharQuizIdx(0);
+                  setCharQuizCompleted(false);
+                  setCharFeedback("");
+                }}
+              >
+                Revoir le quiz
+              </button>
+            </div>
+          ) : currentCharacter.questions?.[charQuizIdx] && (
             <div className="card" style={{ padding: 14 }}>
               <h4 style={{ marginTop: 0 }}>Mini-Quiz ({charQuizIdx + 1}/{currentCharacter.questions.length})</h4>
               <p style={{ fontWeight: 600 }}>{currentCharacter.questions[charQuizIdx].q}</p>
@@ -1204,6 +1254,7 @@ export default function GamesHubView({
                 {currentCharacter.questions[charQuizIdx].options.map((opt, idx) => (
                   <button
                     key={idx}
+                    type="button"
                     className="option-btn"
                     onClick={() => {
                       const ok = idx === currentCharacter.questions[charQuizIdx].correctIndex;
@@ -1213,6 +1264,8 @@ export default function GamesHubView({
                         setCharFeedback("✅ Bonne réponse ! +15 XP · +1 💎");
                         if (charQuizIdx + 1 < currentCharacter.questions.length) {
                           setCharQuizIdx((q) => q + 1);
+                        } else {
+                          setCharQuizCompleted(true);
                         }
                       } else {
                         playSfx("error");
@@ -1224,35 +1277,53 @@ export default function GamesHubView({
                   </button>
                 ))}
               </div>
-              {charFeedback && <p style={{ marginTop: 10 }}>{charFeedback}</p>}
+              {charFeedback && <p role="status" style={{ marginTop: 10 }}>{charFeedback}</p>}
             </div>
           )}
         </div>
       )}
       {/* PACK VÉRITÉ & DISCERNEMENT (JEUX 10 À 17 CHARGÉS À LA DEMANDE) */}
       {DISCERNMENT_GAME_IDS.has(activeGame) && (
-        <Suspense fallback={<div className="callout">Chargement du jeu de discernement biblique…</div>}>
-          <DiscernmentGamesView
-            key={activeGame}
-            activeGame={activeGame}
-            onReward={awardWithMultiplier}
-            onAnchorVerse={onAnchorVerse}
-            onToast={onToast}
-            onConsumeGuestRound={handleConsumeGuestRound}
-          />
-        </Suspense>
+        <ErrorBoundary
+          title="Mini-jeu momentanément indisponible"
+          resetLabel="Revenir aux jeux"
+          onReset={() => {
+            setActiveGame("hub");
+            onActiveGameChange?.("hub");
+          }}
+        >
+          <Suspense fallback={<div className="callout">Chargement du jeu de discernement biblique…</div>}>
+            <DiscernmentGamesView
+              key={activeGame}
+              activeGame={activeGame}
+              onReward={awardWithMultiplier}
+              onAnchorVerse={onAnchorVerse}
+              onToast={onToast}
+              onConsumeGuestRound={handleConsumeGuestRound}
+            />
+          </Suspense>
+        </ErrorBoundary>
       )}
       {EXPLORATION_GAME_IDS.has(activeGame) && (
-        <Suspense fallback={<div className="callout">Chargement de l'atelier biblique…</div>}>
-          <ExplorationChurchGamesView
-            key={activeGame}
-            activeGame={activeGame}
-            onReward={awardWithMultiplier}
-            onAnchorVerse={onAnchorVerse}
-            onToast={onToast}
-            onConsumeGuestRound={handleConsumeGuestRound}
-          />
-        </Suspense>
+        <ErrorBoundary
+          title="Atelier biblique momentanément indisponible"
+          resetLabel="Revenir aux jeux"
+          onReset={() => {
+            setActiveGame("hub");
+            onActiveGameChange?.("hub");
+          }}
+        >
+          <Suspense fallback={<div className="callout">Chargement de l'atelier biblique…</div>}>
+            <ExplorationChurchGamesView
+              key={activeGame}
+              activeGame={activeGame}
+              onReward={awardWithMultiplier}
+              onAnchorVerse={onAnchorVerse}
+              onToast={onToast}
+              onConsumeGuestRound={handleConsumeGuestRound}
+            />
+          </Suspense>
+        </ErrorBoundary>
       )}
     </div>
   );

@@ -22,7 +22,22 @@ export function InfiniteArenaModal({
   const [selectedOption, setSelectedOption] = useState(null);
   const [feedback, setFeedback] = useState(null);
   const [isCashingOut, setIsCashingOut] = useState(false);
-  const modalRef = useAccessibleModal(Boolean(isOpen), onClose);
+  // Fermer proprement en encaissant les gains non encaissés pour ne rien perdre
+  const handleClose = () => {
+    if (!isCashingOut && (totalXpEarned > 0 || totalPearlsEarned > 0)) {
+      onAddRewards?.({ xp: totalXpEarned, perles: totalPearlsEarned });
+    }
+    setIsCashingOut(false);
+    setStreak(0);
+    setBestStreak(0);
+    setTotalXpEarned(0);
+    setTotalPearlsEarned(0);
+    setQuestionsAnswered(0);
+    setCurrentQuestion(null);
+    onClose?.();
+  };
+
+  const modalRef = useAccessibleModal(Boolean(isOpen), handleClose);
 
   // Initialisation ou renouvellement de question
   useEffect(() => {
@@ -109,7 +124,7 @@ export function InfiniteArenaModal({
   };
 
   return (
-    <div className="modal-backdrop arena-modal-backdrop" onClick={onClose}>
+    <div className="modal-backdrop arena-modal-backdrop" onClick={handleClose}>
       <div
         ref={modalRef}
         className="modal-panel arena-modal-panel"
@@ -181,8 +196,8 @@ export function InfiniteArenaModal({
                 >
                   Encaisser
                 </button>
-                <button className="modal-close-btn" onClick={onClose} aria-label="Fermer">
-                  <X size={20} />
+                <button type="button" className="modal-close-btn" onClick={handleClose} aria-label="Fermer l'arène et sauvegarder mes gains">
+                  <X size={20} aria-hidden="true" />
                 </button>
               </div>
             </div>

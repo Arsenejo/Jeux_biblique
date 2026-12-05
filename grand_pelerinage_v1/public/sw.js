@@ -24,9 +24,8 @@ const BYPASS_HOSTS = [
   "chrome-extension"
 ];
 
-// 1. Installation : Pré-mise en cache résiliente des ressources critiques + bundles Vite injectés
+// 1. Installation : Pré-mise en cache résiliente sans skipWaiting() brutal (évite ChunkLoadError sur onglets ouverts)
 self.addEventListener("install", (event) => {
-  self.skipWaiting();
   event.waitUntil(
     caches
       .open(CACHE_NAME)
@@ -76,11 +75,21 @@ self.addEventListener("fetch", (event) => {
     BYPASS_HOSTS.some((h) => url.hostname.includes(h)) ||
     url.pathname.startsWith("/api/") ||
     url.pathname.startsWith("/admin") ||
+    url.pathname.startsWith("/auth/") ||
     url.pathname.startsWith("/__/") ||
+    /AdminPortal/i.test(url.pathname) ||
     url.pathname === "/sw.js" ||
     url.pathname === "/manifest.webmanifest"
   ) {
     return;
+  }
+
+  // Ne jamais cacher les ressources demandées depuis le portail /admin
+  if (event.request.referrer) {
+    try {
+      const refUrl = new URL(event.request.referrer);
+      if (refUrl.pathname.startsWith("/admin")) return;
+    } catch {}
   }
 
   // Navigation HTML principale : Network-First avec repli sur / (compatible cleanUrls Vercel)
@@ -88,7 +97,9 @@ self.addEventListener("fetch", (event) => {
     event.respondWith(
       fetch(event.request)
         .then((response) => {
-          if (response && response.status === 200) {
+          const cc = String(response?.headers?.get("cache-control") || "").toLowerCase();
+          const ct = String(response?.headers?.get("content-type") || "").toLowerCase();
+          if (response && response.status === 200 && ct.includes("text/html") && !cc.includes("no-store") && !cc.includes("private")) {
             const clone = response.clone();
             caches.open(CACHE_NAME).then((cache) => cache.put("/", clone));
           }
@@ -103,7 +114,8 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
-  // Assets statiques hashés et polices : Cache-First avec remplissage dynamique et fallback sûr
+  // Assets statiques hashés et polices : Cache-First avec protection anti-empoisonnement SPA HTML
+  const expectsStaticAsset = /\.(js|mjs|css|json|svg|png|jpg|jpeg|webp|ico|woff2?)(\?|$)/i.test(url.pathname);
   event.respondWith(
     caches.match(event.request).then((cachedResponse) => {
       if (cachedResponse) {
@@ -112,6 +124,14 @@ self.addEventListener("fetch", (event) => {
       return fetch(event.request)
         .then((networkResponse) => {
           if (!networkResponse || networkResponse.status !== 200 || networkResponse.type === "opaque") {
+            return networkResponse;
+          }
+          const cc = String(networkResponse.headers.get("cache-control") || "").toLowerCase();
+          const ct = String(networkResponse.headers.get("content-type") || "").toLowerCase();
+          if (cc.includes("no-store") || cc.includes("private")) {
+            return networkResponse;
+          }
+          if (expectsStaticAsset && ct.includes("text/html")) {
             return networkResponse;
           }
           const clone = networkResponse.clone();
@@ -161,7 +181,14 @@ self.addEventListener("push", (event) => {
 
 self.addEventListener("notificationclick", (event) => {
   event.notification.close();
-  const targetUrl = (event.notification.data && event.notification.data.url) || "/";
+  const rawUrl = (event.notification.data && event.notification.data.url) || "/";
+  let targetUrl = "/";
+  try {
+    const parsed = new URL(rawUrl, self.location.origin);
+    if (parsed.origin === self.location.origin) {
+      targetUrl = parsed.pathname + parsed.search + parsed.hash;
+    }
+  } catch {}
   event.waitUntil(
     self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((clientList) => {
       for (const client of clientList) {

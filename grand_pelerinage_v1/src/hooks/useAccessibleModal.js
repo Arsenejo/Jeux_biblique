@@ -10,6 +10,8 @@ const FOCUSABLE_SELECTOR =
 export function useAccessibleModal(isOpen, onClose) {
   const containerRef = useRef(null);
   const previousFocusRef = useRef(null);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
 
   useEffect(() => {
     if (!isOpen || typeof document === "undefined") return undefined;
@@ -28,7 +30,7 @@ export function useAccessibleModal(isOpen, onClose) {
     const handleKeyDown = (e) => {
       if (e.key === "Escape") {
         e.stopPropagation();
-        onClose?.();
+        onCloseRef.current?.();
         return;
       }
       if (e.key === "Tab" && container) {
@@ -58,7 +60,7 @@ export function useAccessibleModal(isOpen, onClose) {
         } catch {}
       }
     };
-  }, [isOpen, onClose]);
+  }, [isOpen]);
 
   return containerRef;
 }

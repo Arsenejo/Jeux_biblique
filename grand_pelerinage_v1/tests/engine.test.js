@@ -70,11 +70,14 @@ test("Pilier 1 & 3: Réconciliation multi-appareils sans perte d'étapes (Union 
   assert.equal(merged.streak, 4);
 
   // 3. Jardin Leitner : la boîte la plus avancée doit être conservée pour c1 (box 2)
-  const cardC1 = merged.leitnerCards.find((c) => c.id === "c1");
-  assert.equal(cardC1.box, 2);
+  const cardsList = Array.isArray(merged.leitnerCards)
+    ? merged.leitnerCards
+    : Object.values(merged.leitnerCards || {});
+  const cardC1 = cardsList.find((c) => c.id === "c1");
+  assert.equal(cardC1?.box, 2);
 
   // 4. Les nouvelles cartes ajoutées sur l'un ou l'autre appareil sont fusionnées
-  assert.equal(merged.leitnerCards.length, 3);
+  assert.equal(cardsList.length, 3);
   assert.deepEqual(merged.anchoredVerses.sort(), ["Genèse 1:1", "Jean 1:1"]);
 });
 

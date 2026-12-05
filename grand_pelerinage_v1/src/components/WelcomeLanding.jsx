@@ -13,6 +13,7 @@ import { DEFAULT_APP_IDENTITY, buildGoogleMapsDirectionsUrl } from "../services/
  */
 export default function WelcomeLanding({
   appIdentity = DEFAULT_APP_IDENTITY,
+  isAuthenticated = false,
   onLoginClick,
   onStartAsGuest,
   nightMode,
@@ -29,11 +30,11 @@ export default function WelcomeLanding({
         <div className="brand">
           <div className="brand-mark">
             {brand.logoUrl ? (
-              <img src={brand.logoUrl} alt={brand.appName} className="brand-logo-img" />
+              <img src={brand.logoUrl} alt="" className="brand-logo-img" />
             ) : (
               <>
-                <BookOpen size={22} />
-                <span>✦</span>
+                <BookOpen size={22} aria-hidden="true" />
+                <span aria-hidden="true">✦</span>
               </>
             )}
           </div>
@@ -47,10 +48,10 @@ export default function WelcomeLanding({
           <button
             type="button"
             className="landing-top-login-btn"
-            onClick={onLoginClick}
+            onClick={isAuthenticated ? (onStartAsGuest || onLoginClick) : onLoginClick}
           >
-            <LogIn size={15} />
-            <span>Se connecter</span>
+            <LogIn size={15} aria-hidden="true" />
+            <span>{isAuthenticated ? "Mon espace" : "Se connecter"}</span>
           </button>
 
           {pwaInstallPrompt && (
@@ -60,7 +61,7 @@ export default function WelcomeLanding({
               onClick={onInstallPwa}
               title="Installer l'application sur ton appareil"
             >
-              <Download size={15} />
+              <Download size={15} aria-hidden="true" />
               <span className="hide-mobile">Installer l'App</span>
             </button>
           )}
@@ -70,9 +71,10 @@ export default function WelcomeLanding({
             className="icon-button"
             onClick={() => setNightMode((n) => !n)}
             title={nightMode ? "Mode Jour" : "Mode Nuit Paisible"}
-            aria-label="Changer le thème"
+            aria-label={nightMode ? "Passer en mode jour" : "Passer en mode nuit paisible"}
+            aria-pressed={Boolean(nightMode)}
           >
-            {nightMode ? <Sun size={18} /> : <Moon size={18} />}
+            {nightMode ? <Sun size={18} aria-hidden="true" /> : <Moon size={18} aria-hidden="true" />}
           </button>
         </div>
       </header>
@@ -114,35 +116,43 @@ export default function WelcomeLanding({
               <button
                 type="button"
                 className="landing-btn-primary"
-                onClick={onLoginClick}
+                onClick={isAuthenticated ? (onStartAsGuest || onLoginClick) : onLoginClick}
               >
-                <LogIn size={20} />
-                <span>Créer mon compte gratuit / Me connecter</span>
-                <ChevronRight size={18} />
+                <LogIn size={20} aria-hidden="true" />
+                <span>
+                  {isAuthenticated
+                    ? "Continuer vers mon Pèlerinage"
+                    : "Créer mon compte gratuit / Me connecter"}
+                </span>
+                <ChevronRight size={18} aria-hidden="true" />
               </button>
               <p className="cta-hint">
-                <Cloud size={14} />
+                <Cloud size={14} aria-hidden="true" />
                 <b>Accès illimité &amp; multi-appareils</b> : Débloque les 7 époques, les 17 mini-jeux, le Défi 66 Livres, la Fraternité et reçois tes identifiants par e-mail.
               </p>
             </div>
 
-            <div className="cta-divider">
-              <span>ou</span>
-            </div>
+            {!isAuthenticated && (
+              <>
+                <div className="cta-divider">
+                  <span>ou</span>
+                </div>
 
-            <div className="cta-secondary-wrapper">
-              <button
-                type="button"
-                className="landing-btn-secondary"
-                onClick={onStartAsGuest}
-              >
-                <Leaf size={18} />
-                <span>Essayer en Mode Découverte</span>
-              </button>
-              <p className="cta-hint muted">
-                Découvre gratuitement les 3 premières étapes, 2 mini-jeux par jour et la lecture libre de la Bible avant de créer ton compte.
-              </p>
-            </div>
+                <div className="cta-secondary-wrapper">
+                  <button
+                    type="button"
+                    className="landing-btn-secondary"
+                    onClick={onStartAsGuest}
+                  >
+                    <Leaf size={18} aria-hidden="true" />
+                    <span>Essayer en Mode Découverte</span>
+                  </button>
+                  <p className="cta-hint muted">
+                    Découvre gratuitement les 3 premières étapes, 2 mini-jeux par jour et la lecture libre de la Bible avant de créer ton compte.
+                  </p>
+                </div>
+              </>
+            )}
           </div>
         </div>
 
@@ -247,9 +257,9 @@ export default function WelcomeLanding({
           <button
             type="button"
             className="landing-btn-inline"
-            onClick={onLoginClick}
+            onClick={isAuthenticated ? (onStartAsGuest || onLoginClick) : onLoginClick}
           >
-            Commencer maintenant →
+            {isAuthenticated ? "Reprendre mon parcours →" : "Commencer maintenant →"}
           </button>
         </section>
       </main>
@@ -278,8 +288,9 @@ export default function WelcomeLanding({
                   rel="noopener noreferrer"
                   className="landing-map-link"
                 >
-                  <MapPin size={13} />
+                  <MapPin size={13} aria-hidden="true" />
                   <span>Voir la localisation sur Google Maps</span>
+                  <span className="sr-only"> (nouvel onglet)</span>
                 </a>
               </div>
             )}

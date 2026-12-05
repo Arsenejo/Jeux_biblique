@@ -56,10 +56,14 @@ function isEmail(value) {
   return /^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/.test(String(value || ""));
 }
 
-function isAllowedOrigin(origin) {
+function isAllowedOrigin(origin, env = process.env) {
   if (!origin) return true;
   try {
     const parsed = new URL(String(origin));
+    const isProd = String(env?.VERCEL_ENV || "").toLowerCase() === "production";
+    if (isProd && (parsed.hostname === "localhost" || parsed.hostname === "127.0.0.1")) {
+      return false;
+    }
     if (ALLOWED_ORIGINS.has(parsed.origin)) return true;
     if (parsed.protocol === "https:" && /^jeux-eeag(-[a-z0-9-]+)?\.vercel\.app$/i.test(parsed.hostname)) {
       return true;
@@ -526,8 +530,13 @@ function buildMessage(body) {
     if (custom.length > 400) {
       return { error: "Le message personnel est trop long." };
     }
-    const cleanFriend = sanitizeHeaderText(body.friendName || "Ami", 50) || "Ami";
-    const cleanInviter = sanitizeHeaderText(body.inviterName || "Un pèlerin", 50) || "Un pèlerin";
+    const scrubNameContacts = (value) =>
+      String(value || "")
+        .replace(/[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/g, "")
+        .replace(/(?:https?:\/\/|www\.|[a-z0-9-]+\.(?:com|net|org|fr|ci|io|xyz|me|ly)\b)[^\s]*/gi, "")
+        .replace(/(?:(?:\+|00)\d{1,3}[\s.-]*)?(?:0|\(0\))[\s.-]*[1-9](?:[\s.-]*\d{2}){4}|\b\d{8,12}\b/g, "");
+    const cleanFriend = sanitizeHeaderText(scrubNameContacts(body.friendName) || "Ami", 50) || "Ami";
+    const cleanInviter = sanitizeHeaderText(scrubNameContacts(body.inviterName) || "Un pèlerin", 50) || "Un pèlerin";
     const friend = escapeHtml(cleanFriend);
     const inviter = escapeHtml(cleanInviter);
     const inviterStages = Math.min(400, Math.max(0, Number(body.inviterStats?.stagesCount) || 0));
@@ -586,20 +595,20 @@ function buildMessage(body) {
 }
 
 async function processMail(body, env = {}, ip = "local", headers = null) {
-  if (!body || typeof body !== "object") {
-    return { status: 400, body: { success: false, error: "Requête invalide." } };
-  }
-
   if (headers) {
-    const shield = evaluateRequestShield(headers, body, ip);
+    const shield = evaluateRequestShield(headers, body && typeof body === "object" ? body : {}, ip);
     if (!shield.allowed) {
       return { status: shield.status, body: { success: false, error: shield.error } };
     }
   } else if (isIpBanned(ip)) {
     return { status: 403, body: { success: false, error: "Accès temporairement bloqué par le bouclier de sécurité." } };
-  } else if (String(body.website || "").trim() || String(body.hp_confirm || "").trim()) {
+  } else if (body && typeof body === "object" && (String(body.website || "").trim() || String(body.hp_confirm || "").trim())) {
     banIp(ip);
     return { status: 403, body: { success: false, error: "Requête automatisée rejetée." } };
+  }
+
+  if (!body || typeof body !== "object") {
+    return { status: 400, body: { success: false, error: "Requête invalide." } };
   }
 
   if (!allowRate(ip)) {
@@ -692,16 +701,18 @@ async function processMail(body, env = {}, ip = "local", headers = null) {
     };
   }
 
-  // En production (BREVO_API_KEY configurée), exiger systématiquement une session Firebase authentifiée sur toute requête HTTP
+  // En production (BREVO_API_KEY configurée), exiger systématiquement une session Firebase non-anonyme sur toute requête HTTP
   if (headers) {
     const authHeader = headers["authorization"] || headers["Authorization"] || "";
     const authCheck = await verifyFirebaseIdToken(authHeader, env);
     if (!authCheck.valid) {
       return { status: 401, body: { success: false, error: "Connexion pèlerin requise pour envoyer un courriel." } };
     }
+    if (!authCheck.email) {
+      return { status: 403, body: { success: false, error: "Un compte pèlerin avec adresse e-mail est requis pour envoyer un courriel." } };
+    }
     if (
       (body.kind === "welcome" || body.kind === "progress") &&
-      authCheck.email &&
       authCheck.email.toLowerCase() !== message.toEmail.toLowerCase()
     ) {
       return { status: 403, body: { success: false, error: "Tu ne peux envoyer ce courriel qu'à l'adresse de ton propre compte." } };

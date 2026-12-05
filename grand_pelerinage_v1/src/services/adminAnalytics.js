@@ -15,6 +15,7 @@ import {
   setDoc,
   updateDoc,
   deleteDoc,
+  runTransaction,
   getDocs,
   query,
   orderBy,
@@ -123,8 +124,8 @@ function writeJsonStore(key, value) {
 }
 
 export function isRouteAdmin(pathname = "") {
-  const clean = String(pathname || "").replace(/\/+$/, "");
-  return clean === "/admin";
+  const clean = String(pathname || "").replace(/\/+$/, "").toLowerCase();
+  return clean === "/admin" || clean.startsWith("/admin/") || clean === "/admin.html";
 }
 
 function getRecentFailedAttempts(now = Date.now()) {
@@ -172,7 +173,14 @@ export function loadAdminSession(now = Date.now()) {
 export async function logoutAdminSession() {
   try {
     if (typeof sessionStorage !== "undefined") sessionStorage.removeItem(ADMIN_SESSION_KEY);
-    if (typeof localStorage !== "undefined") localStorage.removeItem(ADMIN_SESSION_KEY);
+    if (typeof localStorage !== "undefined") {
+      [
+        ADMIN_SESSION_KEY,
+        ADMIN_AUDIT_LOGS_KEY,
+        ADMIN_TEAM_KEY,
+        ACCOUNT_STATUSES_KEY
+      ].forEach((k) => localStorage.removeItem(k));
+    }
   } catch {}
   const { auth } = getFirebaseServices();
   if (auth?.currentUser) {
@@ -204,7 +212,7 @@ export async function resendAdminVerificationEmail() {
 export async function resolveFirebaseAdminRole(firebaseUser, dbOverride = null) {
   if (!firebaseUser || !firebaseUser.uid) return null;
   const email = String(firebaseUser.email || "").trim().toLowerCase();
-  if (email && email === SUPER_ADMIN_EMAIL) {
+  if (email && email === SUPER_ADMIN_EMAIL && firebaseUser.emailVerified === true) {
     return "super_admin";
   }
   const db = dbOverride || getFirebaseServices().db;
@@ -749,58 +757,67 @@ export function loadAccountStatuses() {
   };
 }
 
-async function persistAccountStatuses(nextStatuses, auditAction, auditDetails) {
+async function mutateAccountStatusesTransaction(mutator, auditAction, auditDetails) {
+  const { db, auth } = getFirebaseServices();
+  const localCurrent = loadAccountStatuses();
+
+  if (db && auth?.currentUser?.uid) {
+    try {
+      const ref = doc(db, "config_eglise", "comptes_statuts");
+      const txResult = await runTransaction(db, async (tx) => {
+        const snap = await tx.get(ref);
+        const base = snap.exists()
+          ? {
+              blockedUids: snap.data()?.blockedUids && typeof snap.data().blockedUids === "object" ? { ...snap.data().blockedUids } : {},
+              hiddenLeaderboardUids: snap.data()?.hiddenLeaderboardUids && typeof snap.data().hiddenLeaderboardUids === "object" ? { ...snap.data().hiddenLeaderboardUids } : {},
+              updatedAt: Number(snap.data()?.updatedAt) || 0
+            }
+          : localCurrent;
+        const next = mutator(base);
+        const clean = {
+          blockedUids: next.blockedUids || {},
+          hiddenLeaderboardUids: next.hiddenLeaderboardUids || {},
+          updatedAt: Date.now()
+        };
+        tx.set(ref, { ...clean, serverUpdatedAt: serverTimestamp() });
+        return clean;
+      });
+      writeJsonStore(ACCOUNT_STATUSES_KEY, txResult);
+      await recordAdminAuditLog({ action: auditAction, details: auditDetails });
+      return txResult;
+    } catch {
+      // Fallback local ci-dessous si hors-ligne
+    }
+  }
+
+  const next = mutator(localCurrent);
   const clean = {
-    blockedUids: nextStatuses.blockedUids || {},
-    hiddenLeaderboardUids: nextStatuses.hiddenLeaderboardUids || {},
+    blockedUids: next.blockedUids || {},
+    hiddenLeaderboardUids: next.hiddenLeaderboardUids || {},
     updatedAt: Date.now()
   };
   writeJsonStore(ACCOUNT_STATUSES_KEY, clean);
-
-  const { db, auth } = getFirebaseServices();
-  if (db && auth?.currentUser?.uid) {
-    try {
-      await setDoc(doc(db, "config_eglise", "comptes_statuts"), { ...clean, serverUpdatedAt: serverTimestamp() });
-    } catch {}
-  }
   await recordAdminAuditLog({ action: auditAction, details: auditDetails });
   return clean;
-}
-
-async function readLatestAccountStatusesFromCloud() {
-  const local = loadAccountStatuses();
-  const { db } = getFirebaseServices();
-  if (!db) return local;
-  try {
-    const snap = await getDoc(doc(db, "config_eglise", "comptes_statuts"));
-    if (snap.exists()) {
-      const d = snap.data();
-      return {
-        blockedUids: d?.blockedUids && typeof d.blockedUids === "object" ? { ...d.blockedUids } : {},
-        hiddenLeaderboardUids: d?.hiddenLeaderboardUids && typeof d.hiddenLeaderboardUids === "object" ? { ...d.hiddenLeaderboardUids } : {},
-        updatedAt: Number(d?.updatedAt) || 0
-      };
-    }
-  } catch {}
-  return local;
 }
 
 export async function setPlayerAccountBlocked(uid, { blocked = true, pseudo = "", reason = "" } = {}) {
   const cleanUid = String(uid || "").trim();
   if (!cleanUid) return loadAccountStatuses();
-  const current = await readLatestAccountStatusesFromCloud();
-  const nextBlocked = { ...current.blockedUids };
-  if (blocked) {
-    nextBlocked[cleanUid] = {
-      pseudo: String(pseudo || "Pèlerin").replace(/[<>]/g, "").trim().slice(0, 40),
-      reason: String(reason || "Compte temporairement suspendu par l'administration de l'église.").replace(/[<>]/g, "").trim().slice(0, 200),
-      blockedAt: Date.now()
-    };
-  } else {
-    delete nextBlocked[cleanUid];
-  }
-  return persistAccountStatuses(
-    { ...current, blockedUids: nextBlocked },
+  return mutateAccountStatusesTransaction(
+    (current) => {
+      const nextBlocked = { ...(current.blockedUids || {}) };
+      if (blocked) {
+        nextBlocked[cleanUid] = {
+          pseudo: String(pseudo || "Pèlerin").replace(/[<>]/g, "").trim().slice(0, 40),
+          reason: String(reason || "Compte temporairement suspendu par l'administration de l'église.").replace(/[<>]/g, "").trim().slice(0, 200),
+          blockedAt: Date.now()
+        };
+      } else {
+        delete nextBlocked[cleanUid];
+      }
+      return { ...current, blockedUids: nextBlocked };
+    },
     blocked ? "Blocage compte joueur" : "Déblocage compte joueur",
     `${pseudo || cleanUid}${blocked && reason ? ` — ${reason}` : ""}`
   );
@@ -809,15 +826,16 @@ export async function setPlayerAccountBlocked(uid, { blocked = true, pseudo = ""
 export async function setPlayerLeaderboardHidden(uid, { hidden = true, pseudo = "" } = {}) {
   const cleanUid = String(uid || "").trim();
   if (!cleanUid) return loadAccountStatuses();
-  const current = await readLatestAccountStatusesFromCloud();
-  const nextHidden = { ...current.hiddenLeaderboardUids };
-  if (hidden) {
-    nextHidden[cleanUid] = true;
-  } else {
-    delete nextHidden[cleanUid];
-  }
-  return persistAccountStatuses(
-    { ...current, hiddenLeaderboardUids: nextHidden },
+  return mutateAccountStatusesTransaction(
+    (current) => {
+      const nextHidden = { ...(current.hiddenLeaderboardUids || {}) };
+      if (hidden) {
+        nextHidden[cleanUid] = true;
+      } else {
+        delete nextHidden[cleanUid];
+      }
+      return { ...current, hiddenLeaderboardUids: nextHidden };
+    },
     hidden ? "Masquage joueur du classement" : "Affichage joueur au classement",
     pseudo || cleanUid
   );
@@ -979,14 +997,20 @@ export async function upsertAdminMember({ uid, email, nom, role = "moderateur" }
   const team = loadAdminTeam().filter((m) => m.email !== cleanEmail && m.uid !== cleanUid);
   const member = { uid: cleanUid, email: cleanEmail, nom: String(nom || cleanEmail).trim().slice(0, 50), role: validRole, updatedAt: Date.now() };
   const next = [member, ...team];
-  writeJsonStore(ADMIN_TEAM_KEY, next);
 
   const { db, auth } = getFirebaseServices();
-  if (db && auth?.currentUser?.uid && cleanUid && !cleanUid.includes("@")) {
+  if (db && auth?.currentUser?.uid) {
+    if (!cleanUid || cleanUid.includes("@")) {
+      return { ok: false, error: "Saisis l'UID Firebase exact du membre pour enregistrer son accès cloud en toute sécurité." };
+    }
     try {
       await setDoc(doc(db, "admins_eglise", cleanUid), member, { merge: true });
-    } catch {}
+    } catch {
+      return { ok: false, error: "Impossible d'enregistrer ce rôle dans Firestore (droits Super Admin requis)." };
+    }
   }
+
+  writeJsonStore(ADMIN_TEAM_KEY, next);
   await recordAdminAuditLog({ action: "Attribution rôle admin", details: `${cleanEmail} -> ${validRole}` });
   return { ok: true, team: next };
 }
@@ -1050,18 +1074,21 @@ export function loadAdminAuditLogs() {
   return Array.isArray(arr) ? arr : [];
 }
 
-export async function recordAdminAuditLog({ action, details = "", actorEmail = SUPER_ADMIN_EMAIL }) {
+export async function recordAdminAuditLog({ action, details = "", actorEmail = "" }) {
+  const { db, auth } = getFirebaseServices();
+  const sessionEmail = loadAdminSession()?.email || "";
+  const resolvedEmail = String(actorEmail || auth?.currentUser?.email || sessionEmail || SUPER_ADMIN_EMAIL).slice(0, 60);
   const entry = {
     id: `log_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
     action: String(action || "Action").slice(0, 80),
     details: String(details || "").slice(0, 200),
-    actorEmail: String(actorEmail || SUPER_ADMIN_EMAIL).slice(0, 60),
+    actorEmail: resolvedEmail,
+    ...(auth?.currentUser?.uid ? { actorUid: auth.currentUser.uid } : {}),
     timestamp: Date.now()
   };
   const next = [entry, ...loadAdminAuditLogs()].slice(0, 80);
   writeJsonStore(ADMIN_AUDIT_LOGS_KEY, next);
 
-  const { db, auth } = getFirebaseServices();
   if (db && auth?.currentUser?.uid) {
     try {
       await setDoc(doc(db, "audit_logs", entry.id), { ...entry, serverTimestamp: serverTimestamp() });

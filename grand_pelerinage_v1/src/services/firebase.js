@@ -28,6 +28,7 @@ import {
   getDoc,
   setDoc,
   deleteDoc,
+  writeBatch,
   runTransaction,
   collection,
   getDocs,
@@ -173,6 +174,13 @@ export async function initPelerinAuth(onUserReady, onRedirectIssue = null) {
   }
 
   let wasRedirectPending = false;
+  let lastDispatchedUid = undefined;
+  const dispatchUser = (u, mode) => {
+    const nextKey = u && !u.isAnonymous ? u.uid : null;
+    if (lastDispatchedUid === nextKey && nextKey !== null) return;
+    lastDispatchedUid = nextKey;
+    onUserReady(u, mode);
+  };
   try {
     const pendingTs = Number(sessionStorage.getItem(GOOGLE_REDIRECT_PENDING_KEY) || "0");
     if (pendingTs > 0 && Date.now() - pendingTs < 5 * 60 * 1000) {
@@ -182,19 +190,19 @@ export async function initPelerinAuth(onUserReady, onRedirectIssue = null) {
   } catch {}
 
   try {
-    // Finaliser automatiquement un retour de redirection Google et détecter un blocage cookies tiers (Brave Shields / Safari)
+    // Finaliser automatiquement un retour de redirection Google et détecter un blocage cookies tiers
     getRedirectResult(auth)
       .then((redirectRes) => {
         if (redirectRes?.user) {
           try {
-            localStorage.setItem("pelerinage_welcomed", "true");
+            sessionStorage.setItem("pelerinage_entered_session_v1", "true");
           } catch {}
           finalizeGoogleUserProfile(redirectRes.user).catch(() => {});
-          onUserReady(redirectRes.user, "cloud");
+          dispatchUser(redirectRes.user, "cloud");
         } else if (wasRedirectPending && !auth.currentUser && typeof onRedirectIssue === "function") {
           console.warn("[Pèlerinage Auth] Retour Google sans session : stockage/cookies tiers bloqué par le navigateur.");
           onRedirectIssue(
-            "Ton navigateur (ex. Brave Shields ou blocage des cookies tiers) a empêché de finaliser la connexion après le choix du compte Google. Désactive le bouclier sur ce site (icône lion en haut à droite) puis clique sur « Continuer avec Google », ou connecte-toi par e-mail et mot de passe."
+            "Ton navigateur a empêché de finaliser la connexion après le choix du compte Google (cookies tiers bloqués). Autorise les cookies pour ce site ou connecte-toi par e-mail et mot de passe."
           );
         }
       })
@@ -207,15 +215,15 @@ export async function initPelerinAuth(onUserReady, onRedirectIssue = null) {
 
     const unsub = onAuthStateChanged(auth, async (user) => {
       if (user && !user.isAnonymous) {
-        onUserReady(user, "cloud");
+        dispatchUser(user, "cloud");
       } else {
         // Utilisateur non connecté : mode invité réel, sa progression reste sur cet appareil
-        onUserReady(null, "guest");
+        dispatchUser(null, "guest");
       }
     });
     return unsub;
   } catch {
-    onUserReady(null, "guest");
+    dispatchUser(null, "guest");
     return () => {};
   }
 }
@@ -287,12 +295,26 @@ export async function reservePelerinPseudo(uid, newPseudo, oldPseudo = null) {
   }
 
   try {
-    await setDoc(doc(db, "pseudos_enregistres", newClean), {
-      pseudoOriginal: newPseudo.trim(),
-      cleanPseudo: newClean,
-      uid,
-      dateMiseAJour: serverTimestamp()
-    }, { merge: true });
+    const targetRef = doc(db, "pseudos_enregistres", newClean);
+    await runTransaction(db, async (tx) => {
+      const snap = await tx.get(targetRef);
+      if (snap.exists() && snap.data()?.uid && snap.data().uid !== uid) {
+        throw Object.assign(
+          new Error(`Le nom « ${newPseudo.trim()} » est déjà utilisé par un autre pèlerin. Veuillez en choisir un autre.`),
+          { isPseudoConflict: true }
+        );
+      }
+      tx.set(
+        targetRef,
+        {
+          pseudoOriginal: newPseudo.trim(),
+          cleanPseudo: newClean,
+          uid,
+          dateMiseAJour: serverTimestamp()
+        },
+        { merge: true }
+      );
+    });
 
     if (oldPseudo) {
       const oldClean = normalizePseudo(oldPseudo);
@@ -302,7 +324,8 @@ export async function reservePelerinPseudo(uid, newPseudo, oldPseudo = null) {
         } catch {}
       }
     }
-  } catch {
+  } catch (err) {
+    if (err?.isPseudoConflict) throw err;
     // Sauvegarde différée en cas d'absence de réseau
   }
 }
@@ -712,62 +735,48 @@ export async function deletePelerinAccountCompletely({ currentPassword = "" } = 
     throw wrapped;
   }
 
-  // 2. Effacement irréversible de toutes les données associées dans Firestore (échoue avant deleteUser en cas de coupure critique)
+  // 2. Effacement irréversible par lots (writeBatch) de toutes les données associées dans Firestore avant deleteUser
   const deletedCounts = { carnet: 0, notifications: 0, tokens: 0, prayers: 0, pseudos: 0, groups: 0, duels: 0, defiJean: 0 };
   if (db) {
-    const deleteSubcollectionStrict = async (subName) => {
-      let count = 0;
+    const refsToDelete = [];
+    const collectSubcollection = async (subName, counterKey) => {
       const snap = await getDocs(collection(db, "pelerins", uid, subName));
-      for (const d of snap.docs) {
-        await deleteDoc(d.ref);
-        count += 1;
-      }
-      return count;
+      snap.docs.forEach((d) => {
+        refsToDelete.push(d.ref);
+        deletedCounts[counterKey] += 1;
+      });
     };
 
     try {
-      deletedCounts.carnet = await deleteSubcollectionStrict("carnet");
-      deletedCounts.notifications = await deleteSubcollectionStrict("notifications");
-      deletedCounts.tokens = await deleteSubcollectionStrict("fcm_tokens");
+      await Promise.all([
+        collectSubcollection("carnet", "carnet"),
+        collectSubcollection("notifications", "notifications"),
+        collectSubcollection("fcm_tokens", "tokens")
+      ]);
 
-      // Prières publiées par l'utilisateur
-      const pSnap = await getDocs(query(collection(db, "prieres"), where("auteurId", "==", uid)));
-      for (const d of pSnap.docs) {
-        await deleteDoc(d.ref);
-        deletedCounts.prayers += 1;
+      const [pSnap, psSnap, gSnap, dSnap, djSnap] = await Promise.all([
+        getDocs(query(collection(db, "prieres"), where("auteurId", "==", uid))),
+        getDocs(query(collection(db, "pseudos_enregistres"), where("uid", "==", uid))),
+        getDocs(query(collection(db, "groupes_eglise"), where("ownerUid", "==", uid))),
+        getDocs(query(collection(db, "duels_bibliques"), where("creatorUid", "==", uid))),
+        getDocs(query(collection(db, "classement_defi_jean"), where("uid", "==", uid)))
+      ]);
+
+      pSnap.docs.forEach((d) => { refsToDelete.push(d.ref); deletedCounts.prayers += 1; });
+      psSnap.docs.forEach((d) => { refsToDelete.push(d.ref); deletedCounts.pseudos += 1; });
+      gSnap.docs.forEach((d) => { refsToDelete.push(d.ref); deletedCounts.groups += 1; });
+      dSnap.docs.forEach((d) => { refsToDelete.push(d.ref); deletedCounts.duels += 1; });
+      djSnap.docs.forEach((d) => { refsToDelete.push(d.ref); deletedCounts.defiJean += 1; });
+
+      refsToDelete.push(doc(db, "classement_pelerins", uid));
+      refsToDelete.push(doc(db, "pelerins", uid));
+
+      // Exécution en lots de 450 opérations max (limite Firestore writeBatch = 500)
+      for (let i = 0; i < refsToDelete.length; i += 450) {
+        const batch = writeBatch(db);
+        refsToDelete.slice(i, i + 450).forEach((ref) => batch.delete(ref));
+        await batch.commit();
       }
-
-      // Pseudonymes réservés par l'utilisateur (libération pour la communauté)
-      const psSnap = await getDocs(query(collection(db, "pseudos_enregistres"), where("uid", "==", uid)));
-      for (const d of psSnap.docs) {
-        await deleteDoc(d.ref);
-        deletedCounts.pseudos += 1;
-      }
-
-      // Groupes d'église créés par l'utilisateur
-      const gSnap = await getDocs(query(collection(db, "groupes_eglise"), where("ownerUid", "==", uid)));
-      for (const d of gSnap.docs) {
-        await deleteDoc(d.ref);
-        deletedCounts.groups += 1;
-      }
-
-      // Duels bibliques créés par l'utilisateur
-      const dSnap = await getDocs(query(collection(db, "duels_bibliques"), where("creatorUid", "==", uid)));
-      for (const d of dSnap.docs) {
-        await deleteDoc(d.ref);
-        deletedCounts.duels += 1;
-      }
-
-      // Classement Défi Jean lié à cet utilisateur
-      const djSnap = await getDocs(query(collection(db, "classement_defi_jean"), where("uid", "==", uid)));
-      for (const d of djSnap.docs) {
-        await deleteDoc(d.ref);
-        deletedCounts.defiJean += 1;
-      }
-
-      // Profil principal et classement fraternel
-      await deleteDoc(doc(db, "classement_pelerins", uid));
-      await deleteDoc(doc(db, "pelerins", uid));
     } catch {
       const wrapped = new Error("Impossible d'effacer complètement tes données en ligne (vérifie ta connexion Internet). Ton compte n'a pas encore été supprimé : réessaie dans un instant.");
       wrapped.isTranslated = true;
@@ -790,12 +799,21 @@ export async function deletePelerinAccountCompletely({ currentPassword = "" } = 
     throw wrapped;
   }
 
-  // 4. Purge totale du stockage local (y compris le carnet spirituel privé) pour cet utilisateur
+  // 4. Purge totale du stockage local (profil, carnet, groupe, notifications) pour cet utilisateur
   try {
-    localStorage.removeItem("pelerinage_profile_" + uid);
-    localStorage.removeItem("pelerinage_carnet_" + uid);
-    localStorage.removeItem("pelerin_active_account");
-    localStorage.removeItem("pelerinage_welcomed");
+    [
+      "pelerinage_profile_" + uid,
+      "pelerinage_carnet_" + uid,
+      "pelerinage_carnet_local",
+      "pelerinage_profile_local",
+      "pelerinage_progress",
+      "pelerinage_groupe_local",
+      "pelerinage_notif_inbox_v2",
+      "pelerinage_notif_prefs_v2",
+      "pelerin_active_account",
+      "pelerinage_welcomed",
+      "pelerin_local_uuid"
+    ].forEach((k) => localStorage.removeItem(k));
     sessionStorage.removeItem("pelerinage_entered_session_v1");
   } catch {}
 
@@ -1012,20 +1030,38 @@ export async function loadCarnetNotes(uid) {
   const localGuestNotes = uid && uid !== "local" ? getLocalCarnetNotes("local") : [];
   const mergedLocal = reconcileCarnetNotes(localUidNotes, localGuestNotes);
 
+  // Purge les notes invitées dès qu'elles ont été rattachées au compte connecté pour éviter toute fuite sur appareil partagé
+  if (uid && uid !== "local" && localGuestNotes.length > 0) {
+    try {
+      localStorage.setItem("pelerinage_carnet_" + uid, JSON.stringify(mergedLocal));
+      localStorage.removeItem("pelerinage_carnet_local");
+    } catch {}
+  }
+
   const { db } = getFirebaseServices();
   if (!db || !uid || uid === "local") return mergedLocal;
 
   try {
     const q = query(collection(db, "pelerins", uid, "carnet"), limit(100));
     const snap = await getDocs(q);
-    if (!snap.empty) {
-      const cloudNotes = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
-      const reconciled = reconcileCarnetNotes(mergedLocal, cloudNotes);
-      try {
-        localStorage.setItem("pelerinage_carnet_" + uid, JSON.stringify(reconciled));
-      } catch {}
-      return reconciled;
+    const cloudNotes = snap.empty ? [] : snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+    const cloudIds = new Set(cloudNotes.map((n) => n.id));
+    const reconciled = reconcileCarnetNotes(mergedLocal, cloudNotes);
+
+    // Pousse vers Firestore les notes écrites hors-ligne absentes du cloud
+    const pendingToPush = reconciled.filter((n) => n?.id && !cloudIds.has(n.id)).slice(0, 30);
+    if (pendingToPush.length > 0) {
+      const batch = writeBatch(db);
+      pendingToPush.forEach((note) => {
+        batch.set(doc(db, "pelerins", uid, "carnet", String(note.id)), { ...note, dateCreation: serverTimestamp() }, { merge: true });
+      });
+      batch.commit().catch(() => {});
     }
+
+    try {
+      localStorage.setItem("pelerinage_carnet_" + uid, JSON.stringify(reconciled));
+    } catch {}
+    return reconciled;
   } catch (err) {
     console.warn("Lecture Cloud du carnet impossible :", err.message);
   }
@@ -1193,15 +1229,24 @@ export async function addCommunityPrayer(prayer) {
  * Soutient une prière en un clic (« Je prie avec toi 🕊️ ») — Transaction atomique (1 soutien max / compte)
  */
 export async function supportCommunityPrayer(prayerId) {
+  const { db, auth } = getFirebaseServices();
+  const uid = auth?.currentUser?.uid;
+  const actorKey = uid || getLocalPilgrimId();
   let localPrayers = [];
   try {
     localPrayers = JSON.parse(localStorage.getItem("pelerinage_prieres_communaute") || "[]");
-    localPrayers = localPrayers.map((p) => p.id === prayerId ? { ...p, soutiens: (p.soutiens || 0) + 1 } : p);
+    localPrayers = localPrayers.map((p) => {
+      if (p.id !== prayerId) return p;
+      const existingSupporters = Array.isArray(p.supporterUids) ? p.supporterUids : [];
+      if (existingSupporters.includes(actorKey)) return p;
+      return {
+        ...p,
+        soutiens: (Number(p.soutiens) || 0) + 1,
+        supporterUids: [...existingSupporters, actorKey]
+      };
+    });
     localStorage.setItem("pelerinage_prieres_communaute", JSON.stringify(localPrayers));
   } catch {}
-
-  const { db, auth } = getFirebaseServices();
-  const uid = auth?.currentUser?.uid;
   if (db && uid && prayerId) {
     try {
       const ref = doc(db, "prieres", prayerId);

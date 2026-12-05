@@ -13,7 +13,9 @@ import {
 import "./styles.css";
 import "./styles/reduced-motion.css";
 import { ConfettiCanvas } from "./components/ConfettiCanvas";
+import ErrorBoundary from "./components/ErrorBoundary";
 import WelcomeLanding from "./components/WelcomeLanding";
+import { useAccessibleModal } from "./hooks/useAccessibleModal";
 import { EXTENDED_BIBLE_CHAPTERS } from "./data/bibleGamesData";
 
 // Code-splitting (React.lazy) pour alléger le chargement initial mobile et isoler complètement /admin
@@ -251,6 +253,7 @@ function App() {
   const [selectedQcmIndex, setSelectedQcmIndex] = useState(null);
   const [selectedCloze, setSelectedCloze] = useState("");
   const [exerciseFeedback, setExerciseFeedback] = useState("");
+  const [exerciseWon, setExerciseWon] = useState(false);
 
   // Glisser / Déposer (Drag & Drop tactile & souris des mots)
   const [draggedItem, setDraggedItem] = useState(null);
@@ -278,7 +281,6 @@ function App() {
   const [inviteModalOpen, setInviteModalOpen] = useState(false);
   const [invitedByBanner, setInvitedByBanner] = useState(null);
 
-  // Écran d'accueil de présentation initiale (Image 3 par défaut sur https://jeux-eeag.vercel.app/)
   const [hasSeenLanding, setHasSeenLanding] = useState(() => {
     try {
       // Nettoie l'ancien drapeau permanent pour que l'arrivée sur "/" affiche toujours la Landing Page
@@ -294,6 +296,7 @@ function App() {
       return false;
     }
   });
+  const [forceShowLanding, setForceShowLanding] = useState(false);
 
   // Sidebar pliable vers la gauche pour agrandir l'espace de jeu
   const [sidebarCollapsed, setSidebarCollapsed] = useState(() => {
@@ -312,8 +315,13 @@ function App() {
 
   // Persistance de l'onglet & du jeu actif dans le hash URL + gestion Précédent/Suivant
   useEffect(() => {
-    // Ne pas ré-injecter de hash URL pendant l'affichage de la Landing Page sur "/"
-    if (!hasSeenLanding && (!user || user.isAnonymous)) {
+    const curPath = typeof window !== "undefined" ? String(window.location.pathname || "").toLowerCase() : "";
+    if (
+      isAdminRoute ||
+      /^\/auth\/action\/?$/i.test(curPath) ||
+      forceShowLanding ||
+      (!hasSeenLanding && (!user || user.isAnonymous))
+    ) {
       return;
     }
     const effectiveGame = tab === "Jeux" ? activeGameId : "hub";
@@ -326,7 +334,7 @@ function App() {
       replace: !didSyncInitialRouteRef.current
     });
     didSyncInitialRouteRef.current = true;
-  }, [tab, activeGameId, hasSeenLanding, user]);
+  }, [tab, activeGameId, hasSeenLanding, forceShowLanding, user, isAdminRoute]);
 
   useEffect(() => {
     const handleHashOrPop = () => {
@@ -369,6 +377,7 @@ function App() {
   // Fraternité, Mur de Prières & Classement
   const [leaderboard, setLeaderboard] = useState([]);
   const [communityPrayers, setCommunityPrayers] = useState([]);
+  const [communityLoading, setCommunityLoading] = useState(true);
   const [newPrayerText, setNewPrayerText] = useState("");
   const [accountStatuses, setAccountStatuses] = useState(() => loadAccountStatuses());
   const [blockedAccountNotice, setBlockedAccountNotice] = useState(null);
@@ -433,37 +442,52 @@ function App() {
 
   // Synchronisation descendante de TOUTES les configurations /admin depuis Firestore vers l'appareil du joueur
   useEffect(() => {
-    hydrateAdminConfigsFromCloud().then((hydrated) => {
-      if (!hydrated) return;
-      setChurchAnnouncements(hydrated.announcements || []);
-      setChurchCampaigns(hydrated.campaigns || []);
-      setWeeklySpiritualConfig(hydrated.weeklySpiritualConfig);
-      setGamesAdminConfig(hydrated.gamesConfig);
-      setBlessingsAdminConfig(hydrated.blessingsConfig);
-      setSystemFlags(hydrated.systemFlags);
-      if (hydrated.appIdentity) setAppIdentity(hydrated.appIdentity);
-      if (hydrated.accountStatuses) {
-        setAccountStatuses(hydrated.accountStatuses);
-        fetchClassementFraternel().then(setLeaderboard);
-      }
-    });
+    let active = true;
+    hydrateAdminConfigsFromCloud()
+      .then((hydrated) => {
+        if (!active || !hydrated) return;
+        setChurchAnnouncements(hydrated.announcements || []);
+        setChurchCampaigns(hydrated.campaigns || []);
+        setWeeklySpiritualConfig(hydrated.weeklySpiritualConfig);
+        setGamesAdminConfig(hydrated.gamesConfig);
+        setBlessingsAdminConfig(hydrated.blessingsConfig);
+        setSystemFlags(hydrated.systemFlags);
+        if (hydrated.appIdentity) setAppIdentity(hydrated.appIdentity);
+        if (hydrated.accountStatuses) {
+          setAccountStatuses(hydrated.accountStatuses);
+          fetchClassementFraternel()
+            .then((lb) => {
+              if (active && Array.isArray(lb)) setLeaderboard(lb);
+            })
+            .catch(() => {});
+        }
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
   }, []);
 
-  // Application immédiate du blocage de compte décidé par l'administrateur dans /admin
+  // Application immédiate du blocage de compte décidé par l'administrateur dans /admin (nettoyage complet)
   useEffect(() => {
     if (!user || user.isAnonymous) return;
     const blockedEntry = accountStatuses?.blockedUids?.[user.uid];
     if (!blockedEntry) return;
+    const blockedUid = user.uid;
     setBlockedAccountNotice({
-      pseudo: blockedEntry.pseudo || displayProfileName,
+      pseudo: blockedEntry.pseudo || user.displayName || GUEST_DEFAULT_NAME,
       reason: blockedEntry.reason || "Ce compte a été temporairement suspendu par l'administration de l'église."
     });
-    logoutPelerin();
-    clearSharedSessionStorage({ keepGuestQuota: true });
-    setUser(null);
-    setProfileName(GUEST_DEFAULT_NAME);
-    setSaved(migratePelerinProfileV2({}));
-    setTab("Accueil");
+    profileHydratedRef.current = false;
+    (async () => {
+      await logoutPelerin();
+      try {
+        localStorage.removeItem("pelerinage_profile_" + blockedUid);
+        localStorage.removeItem("pelerinage_carnet_" + blockedUid);
+      } catch {}
+      resetLocalStateToGuest({ keepGuestQuota: true });
+      profileHydratedRef.current = true;
+    })();
   }, [user, accountStatuses]);
 
   useEffect(() => {
@@ -487,6 +511,13 @@ function App() {
     () => (Array.isArray(saved.completedStages) ? saved.completedStages : []),
     [saved.completedStages]
   );
+  const completedStageSet = useMemo(() => new Set(completedStages), [completedStages]);
+  const allEpochStagesList = useMemo(() => Object.values(EPOCH_STAGES).flat(), []);
+  const currentEpochCompletedCount = useMemo(
+    () => currentStages.filter((s) => completedStageSet.has(s.id)).length,
+    [currentStages, completedStageSet]
+  );
+  const currentEpochProgressPct = Math.round((currentEpochCompletedCount / Math.max(1, currentStages.length)) * 100);
   const masteredBooks = useMemo(
     () => (Array.isArray(saved.masteredBooks) ? saved.masteredBooks : []),
     [saved.masteredBooks]
@@ -508,24 +539,39 @@ function App() {
 
   const handleConfettiComplete = useCallback(() => setConfettiActive(false), []);
 
-  // Enregistrement PWA Service Worker fiable (sans course window.load) + détection des mises à jour
+  // Enregistrement PWA Service Worker fiable + nettoyage des écouteurs
   useEffect(() => {
     let regCleanup = null;
+    let swReg = null;
+    let onUpdateFound = null;
+    let onControllerChange = null;
+    let reloading = false;
     if ("serviceWorker" in navigator && typeof window !== "undefined") {
+      onControllerChange = () => {
+        if (!reloading) {
+          reloading = true;
+          window.location.reload();
+        }
+      };
+      navigator.serviceWorker.addEventListener("controllerchange", onControllerChange);
+
       const registerSw = () => {
         navigator.serviceWorker
           .register("/sw.js")
           .then((reg) => {
+            swReg = reg;
             if (reg.waiting) setSwUpdateWaiting(reg.waiting);
-            reg.addEventListener("updatefound", () => {
+            onUpdateFound = () => {
               const installing = reg.installing;
               if (!installing) return;
-              installing.addEventListener("statechange", () => {
+              const onState = () => {
                 if (installing.state === "installed" && navigator.serviceWorker.controller) {
                   setSwUpdateWaiting(installing);
                 }
-              });
-            });
+              };
+              installing.addEventListener("statechange", onState);
+            };
+            reg.addEventListener("updatefound", onUpdateFound);
           })
           .catch(() => {});
       };
@@ -545,6 +591,10 @@ function App() {
     window.addEventListener("beforeinstallprompt", installHandler);
     return () => {
       window.removeEventListener("beforeinstallprompt", installHandler);
+      if (swReg && onUpdateFound) swReg.removeEventListener("updatefound", onUpdateFound);
+      if ("serviceWorker" in navigator && onControllerChange) {
+        navigator.serviceWorker.removeEventListener("controllerchange", onControllerChange);
+      }
       if (regCleanup) regCleanup();
       if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
       if (doveTimeoutRef.current) window.clearTimeout(doveTimeoutRef.current);
@@ -563,6 +613,10 @@ function App() {
     setPwaInstallPrompt(null);
   };
 
+  // Références stables pour la synchronisation réseau (évite de réattacher les écouteurs à chaque point XP)
+  const latestSyncRef = useRef({ user: null, profileName: "", xp: 0, pearls: 0, streak: 0, saved: {} });
+  latestSyncRef.current = { user, profileName, xp, pearls, streak, saved };
+
   // Détection Réseau Hors-Ligne & Synchronisation Automatique à la reconnexion
   useEffect(() => {
     const handleOnline = async () => {
@@ -570,21 +624,30 @@ function App() {
       await setFirestoreOnline();
       notify("Connexion rétablie 🟢 ! Synchronisation automatique de ton sentier avec la base commune…");
 
-      if (user && !user.isAnonymous) {
+      const snap = latestSyncRef.current;
+      if (snap.user && !snap.user.isAnonymous) {
         try {
-          const cloudData = await loadPelerinProfile(user.uid);
-          const reconciled = reconcilePelerinData(
-            { profileName, xp, pearls, streak, saved },
-            cloudData
-          );
-          if (reconciled.profileName) setProfileName(reconciled.profileName);
-          if (reconciled.saved) {
-            setSaved(reconciled.saved);
-            if (typeof reconciled.saved.lampes === "number") {
-              setLampes(reconciled.saved.lampes);
+          const [cloudRes, notesRes] = await Promise.allSettled([
+            loadPelerinProfile(snap.user.uid),
+            loadCarnetNotes(snap.user.uid)
+          ]);
+          const cloudData = cloudRes.status === "fulfilled" ? cloudRes.value : null;
+          if (notesRes.status === "fulfilled" && Array.isArray(notesRes.value)) {
+            setCarnetNotes(notesRes.value);
+          }
+          if (cloudData) {
+            const reconciled = reconcilePelerinData(
+              { profileName: snap.profileName, xp: snap.xp, pearls: snap.pearls, streak: snap.streak, saved: snap.saved },
+              cloudData
+            );
+            if (reconciled.profileName) setProfileName(reconciled.profileName);
+            if (reconciled.saved) {
+              setSaved(reconciled.saved);
+              if (typeof reconciled.saved.lampes === "number") {
+                setLampes(reconciled.saved.lampes);
+              }
             }
           }
-          await syncPelerinProfile(user.uid, reconciled);
           notify("Toutes tes étapes et ton Jardin sont synchronisés avec la base commune 🕊️✨");
         } catch (e) {
           console.warn("Synchronisation automatique différée :", e);
@@ -604,7 +667,7 @@ function App() {
       window.removeEventListener("online", handleOnline);
       window.removeEventListener("offline", handleOffline);
     };
-  }, [user, profileName, xp, pearls, streak, saved]);
+  }, [notify]);
 
   // Détection d'invitation dans l'URL (?invite=...&by=...) avec assainissement anti-injection
   useEffect(() => {
@@ -634,9 +697,23 @@ function App() {
 
   // Initialisation Authentification transparente Firebase & Chargement (isolation stricte invité vs connecté)
   useEffect(() => {
-    let unsubAuth;
+    let mounted = true;
+    let unsubAuth = null;
+    let activeAuthUid = undefined;
+
     initPelerinAuth(async (currentUser, status) => {
+      if (!mounted) return;
+      const nextUid = currentUser?.uid || null;
+      const changedUser = activeAuthUid !== undefined && activeAuthUid !== nextUid;
+      activeAuthUid = nextUid;
       profileHydratedRef.current = false;
+
+      if (changedUser) {
+        setCarnetNotes([]);
+        setChurchGroupState(null);
+        setNotifInbox([]);
+      }
+
       setUser(currentUser);
       setFirebaseStatus(status);
       setAuthResolved(true);
@@ -653,7 +730,13 @@ function App() {
         } catch {}
 
         try {
-          const cloudData = await loadPelerinProfile(currentUser.uid);
+          const [profileRes, notesRes] = await Promise.allSettled([
+            loadPelerinProfile(currentUser.uid),
+            loadCarnetNotes(currentUser.uid)
+          ]);
+          if (!mounted || activeAuthUid !== currentUser.uid) return;
+
+          const cloudData = profileRes.status === "fulfilled" ? profileRes.value : null;
           if (cloudData) {
             if (cloudData.profileName && cloudData.profileName !== GUEST_DEFAULT_NAME) {
               setProfileName(cloudData.profileName);
@@ -680,6 +763,11 @@ function App() {
               setLampes(5);
             }
           }
+
+          if (notesRes.status === "fulfilled" && Array.isArray(notesRes.value)) {
+            setCarnetNotes(notesRes.value);
+          }
+
           // Après transfert de l'essai invité dans le compte, purger les clés partagées invité
           if (guestSeedSaved) {
             try {
@@ -688,46 +776,60 @@ function App() {
             } catch {}
           }
         } finally {
-          profileHydratedRef.current = true;
+          if (mounted) profileHydratedRef.current = true;
         }
-        fetchFirestoreNotifications(currentUser.uid).then((remoteNotifs) => {
-          if (Array.isArray(remoteNotifs) && remoteNotifs.length > 0) {
-            setNotifInbox((prev) => {
-              const map = new Map();
-              [...remoteNotifs, ...prev].forEach((n) => {
-                if (n?.id) map.set(n.id, n);
-              });
-              const merged = Array.from(map.values()).slice(0, 60);
-              saveLocalNotificationInbox(merged);
-              return merged;
-            });
-          }
-        });
-        const notes = await loadCarnetNotes(currentUser.uid);
-        setCarnetNotes(notes);
+
+        fetchFirestoreNotifications(currentUser.uid)
+          .then((remoteNotifs) => {
+            if (!mounted || activeAuthUid !== currentUser.uid) return;
+            if (Array.isArray(remoteNotifs)) {
+              const cleanRemote = remoteNotifs.slice(0, 60);
+              saveLocalNotificationInbox(cleanRemote);
+              setNotifInbox(cleanRemote);
+            }
+          })
+          .catch(() => {});
       } else {
         // Invité : ne jamais afficher le nom ou les données résiduelles d'un compte précédemment connecté
         sanitizeGuestLocalStorageOnBoot();
         setProfileName(GUEST_DEFAULT_NAME);
+        if (changedUser) {
+          setSaved(migratePelerinProfileV2({}));
+          setLampes(5);
+          setChurchGroupState(loadGroup());
+        }
         profileHydratedRef.current = true;
-        const notes = getLocalCarnetNotes("local");
-        setCarnetNotes(notes);
+        setCarnetNotes(getLocalCarnetNotes("local"));
       }
     }, (redirectErrMsg) => {
-      if (redirectErrMsg) {
+      if (mounted && redirectErrMsg) {
         setAuthRedirectError(redirectErrMsg);
         setAuthModalOpen(true);
         notify("La connexion Google a été bloquée par le navigateur (cookies tiers). Voir les conseils affichés.");
       }
-    }).then((fn) => { unsubAuth = fn; });
+    })
+      .then((fn) => {
+        if (!mounted && typeof fn === "function") {
+          fn();
+        } else {
+          unsubAuth = fn;
+        }
+      })
+      .catch(() => {});
 
-    fetchClassementFraternel().then(setLeaderboard);
-
-    fetchCommunityPrayers().then((prayers) => {
-      setCommunityPrayers(Array.isArray(prayers) ? prayers : []);
-    });
+    setCommunityLoading(true);
+    Promise.allSettled([fetchClassementFraternel(), fetchCommunityPrayers()])
+      .then(([lbRes, prRes]) => {
+        if (!mounted) return;
+        if (lbRes.status === "fulfilled" && Array.isArray(lbRes.value)) setLeaderboard(lbRes.value);
+        if (prRes.status === "fulfilled" && Array.isArray(prRes.value)) setCommunityPrayers(prRes.value);
+      })
+      .finally(() => {
+        if (mounted) setCommunityLoading(false);
+      });
 
     return () => {
+      mounted = false;
       if (unsubAuth) unsubAuth();
       stopSpeech();
     };
@@ -763,7 +865,7 @@ function App() {
 
   // Sauvegarde locale strictement cloisonnée (invité vs pelerinage_profile_<uid>) + sync cloud debouncée (600ms)
   useEffect(() => {
-    if (!authResolved) return;
+    if (!authResolved || !profileHydratedRef.current) return;
     const currentlyGuest = !user || Boolean(user.isAnonymous);
     const effectiveName = resolveDisplayedPilgrimName({
       isGuest: currentlyGuest,
@@ -801,7 +903,7 @@ function App() {
         if (!pathViewportRef.current) return;
         const activeNodeEl = pathViewportRef.current.querySelector(".path-node.current") || pathViewportRef.current.querySelector(".path-node");
         if (activeNodeEl) {
-          activeNodeEl.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "smooth" });
+          activeNodeEl.scrollIntoView({ block: "nearest", inline: "nearest", behavior: motionAllowed() ? "smooth" : "auto" });
         }
       }, 100);
       return () => clearTimeout(timeout);
@@ -840,9 +942,26 @@ function App() {
     setPseudoSuccess("");
     setReflectionInput("");
     setNewPrayerText("");
+    setExerciseFeedback("");
+    setExerciseWon(false);
+    setPlacedWords([]);
+    setSelectedQcmIndex(null);
+    setSelectedCloze("");
+    setBibleChaptersReadCount(0);
+    setLeitnerModalOpen(false);
+    setSpiritualHaltModal(false);
+    setGraceShopModalOpen(false);
+    setMemorizationHubOpen(false);
+    setNotifCenterOpen(false);
+    setInviteModalOpen(false);
+    setBlessingModalOpen(false);
+    setChurchInfoModalOpen(false);
+    setShowInfiniteArena(false);
+    setShowBible66Modal(false);
     setGuestGateInfo(null);
     setActiveGameId("hub");
     setTab("Accueil");
+    setForceShowLanding(false);
     setHasSeenLanding(false);
     clearSavedNavigationRoute();
     try {
@@ -1197,7 +1316,8 @@ function App() {
 
   // Gestion de la sélection interactive des Paires bibliques
   const handlePairCardClick = (origIndex, side) => {
-    if (exerciseFeedback || pairsMatched.includes(origIndex)) return;
+    if (exerciseWon || pairsMatched.includes(origIndex)) return;
+    if (exerciseFeedback) setExerciseFeedback("");
 
     setPairsSelected((prev) => {
       const existingSameSide = prev.find((p) => p.side === side);
@@ -1273,9 +1393,10 @@ function App() {
 
     if (isSuccess) {
       setTimerRunning(false);
+      setExerciseWon(true);
       const reward = awardStageCompletion(saved, currentStage, Date.now(), selectedEpochId);
+      playDivineChime();
       if (motionAllowed()) {
-        playDivineChime();
         triggerHaptic([20, 60, 20]);
         setConfettiActive(true);
       }
@@ -1288,13 +1409,13 @@ function App() {
       const prevLeague = getCurrentLeague(saved.xp || 0).league;
       const newLeague = getCurrentLeague(reward.saved.xp || 0).league;
       if (!reward.alreadyDone && newLeague.id !== prevLeague.id) {
-        if (motionAllowed()) playLeagueFanfare();
+        playLeagueFanfare();
         showDove(`Gloire à Dieu ! Tu accèdes à la Ligue ${newLeague.nom} ${newLeague.icon} !`, "leagueUp");
       } else if (!reward.alreadyDone) {
         showDove(null, "success");
       }
 
-      setSaved((prev) => awardStageCompletion(prev, currentStage, Date.now(), selectedEpochId).saved);
+      setSaved(reward.saved);
     } else {
       triggerHaptic([40, 20]);
       playErrorGentleTone();
@@ -1324,7 +1445,7 @@ function App() {
     }
   };
 
-  const resetStageExercise = (stageOverride = null) => {
+  const resetStageExercise = (stageOverride = null, { startTimer = true } = {}) => {
     // Sécurité anti-SyntheticEvent : ignorer tout événement DOM transmis par erreur
     const isStageObject =
       stageOverride &&
@@ -1336,6 +1457,7 @@ function App() {
     setSelectedQcmIndex(null);
     setSelectedCloze("");
     setExerciseFeedback("");
+    setExerciseWon(false);
     setShowStudyHint(false);
     setDraggedItem(null);
     setDragOverSlotIndex(null);
@@ -1351,8 +1473,8 @@ function App() {
 
     setupRandomExerciseContent(targetStage);
 
-    // RÉARMEMENT DU DÉCOMPTE DU TEMPS : Le chrono redémarre instantanément
-    if (targetStage?.tempsLimite && !contemplativeMode) {
+    // RÉARMEMENT DU DÉCOMPTE DU TEMPS : Le chrono redémarre instantanément si on est dans l'atelier
+    if (startTimer && targetStage?.tempsLimite && !contemplativeMode) {
       setTimeLeft(targetStage.tempsLimite);
       setTimerRunning(true);
     } else {
@@ -1363,7 +1485,8 @@ function App() {
 
   // --- GESTIONNAIRES DU GLISSER / DÉPOSER (DRAG & DROP TACTILE & SOURIS) ---
   const handlePlaceWordInSlot = (word, targetIndex) => {
-    if (!word || exerciseFeedback) return;
+    if (!word || exerciseWon) return;
+    if (exerciseFeedback) setExerciseFeedback("");
     setPlacedWords((prev) => {
       const next = [...prev];
       // Si le mot est déjà présent dans une case, on libère son ancien emplacement
@@ -1396,7 +1519,8 @@ function App() {
   };
 
   const handleMoveOrSwapSlot = (sourceIndex, targetIndex) => {
-    if (sourceIndex === targetIndex || exerciseFeedback) return;
+    if (sourceIndex === targetIndex || exerciseWon) return;
+    if (exerciseFeedback) setExerciseFeedback("");
     setPlacedWords((prev) => {
       const next = [...prev];
       const sourceWord = next[sourceIndex];
@@ -1409,7 +1533,8 @@ function App() {
   };
 
   const handleRemoveWordFromSlot = (index) => {
-    if (exerciseFeedback) return;
+    if (exerciseWon) return;
+    if (exerciseFeedback) setExerciseFeedback("");
     setPlacedWords((prev) => {
       const next = [...prev];
       next[index] = null;
@@ -1420,7 +1545,7 @@ function App() {
 
   // Handlers HTML5 Drag & Drop (Souris & Trackpad)
   const handleDragStartFromBank = (e, word) => {
-    if (exerciseFeedback) return;
+    if (exerciseWon) return;
     setDraggedItem({ type: "bank", word });
     if (e.dataTransfer) {
       e.dataTransfer.setData("text/plain", word);
@@ -1430,7 +1555,7 @@ function App() {
   };
 
   const handleDragStartFromSlot = (e, word, index) => {
-    if (exerciseFeedback || !word) return;
+    if (exerciseWon || !word) return;
     setDraggedItem({ type: "slot", word, index });
     if (e.dataTransfer) {
       e.dataTransfer.setData("text/plain", word);
@@ -1450,7 +1575,7 @@ function App() {
   const handleDropOnSlot = (e, targetIndex) => {
     e.preventDefault();
     setDragOverSlotIndex(null);
-    if (!draggedItem || exerciseFeedback) return;
+    if (!draggedItem || exerciseWon) return;
 
     if (draggedItem.type === "bank") {
       handlePlaceWordInSlot(draggedItem.word, targetIndex);
@@ -1463,7 +1588,7 @@ function App() {
   const handleDropOnBank = (e) => {
     e.preventDefault();
     setDragOverBank(false);
-    if (!draggedItem || exerciseFeedback) return;
+    if (!draggedItem || exerciseWon) return;
 
     if (draggedItem.type === "slot") {
       handleRemoveWordFromSlot(draggedItem.index);
@@ -1479,7 +1604,7 @@ function App() {
 
   // Handlers Tactiles (Mobiles, tablettes & touchscreens)
   const handleTouchStart = (e, item) => {
-    if (exerciseFeedback) return;
+    if (exerciseWon) return;
     const touch = e.touches[0];
     touchStateRef.current = { item };
     setDraggedItem(item);
@@ -1512,15 +1637,17 @@ function App() {
   const handleTouchEnd = (e) => {
     const item = touchStateRef.current.item;
     touchStateRef.current = { item: null };
-    const ghost = touchGhost;
+    const touch = e?.changedTouches?.[0] || touchGhost;
     setTouchGhost(null);
     setDraggedItem(null);
     setDragOverSlotIndex(null);
     setDragOverBank(false);
 
-    if (!item || !ghost || exerciseFeedback) return;
+    if (!item || !touch || exerciseWon) return;
+    const dropX = typeof touch.clientX === "number" ? touch.clientX : touch.x;
+    const dropY = typeof touch.clientY === "number" ? touch.clientY : touch.y;
 
-    const targetElement = document.elementFromPoint(ghost.x, ghost.y);
+    const targetElement = document.elementFromPoint(dropX, dropY);
     const slotEl = targetElement?.closest("[data-slot-index]");
     if (slotEl) {
       const targetIndex = parseInt(slotEl.getAttribute("data-slot-index"), 10);
@@ -1625,17 +1752,19 @@ function App() {
       notify("Ce verset n'est pas encore échu. Reviens à la date prévue.");
       return;
     }
-    if (isSuccess && preview.awarded && motionAllowed()) {
+    if (isSuccess && preview.awarded) {
       playDivineChime();
-      triggerHaptic([20, 60, 20]);
-      setConfettiActive(true);
+      if (motionAllowed()) {
+        triggerHaptic([20, 60, 20]);
+        setConfettiActive(true);
+      }
       notify(`« ${cardRef} » monte au Niveau ${preview.newBox}.`);
     } else if (!isSuccess) {
       playPeaceTone();
       if (motionAllowed()) triggerHaptic([30]);
       notify(`« ${cardRef} » repart au premier niveau et reviendra demain.`);
     }
-    setSaved((prev) => reviewLeitnerCard(prev, cardRef, isSuccess, Date.now()).saved);
+    setSaved(preview.saved);
 
     setLeitnerCardRevealed(false);
     setLeitnerReviewIndex((idx) => idx + 1);
@@ -1651,23 +1780,26 @@ function App() {
       );
       const memoGate = canGuestUseFeature("memorization", isGuest, { memorizedCount: memoCount }, guestPolicy);
       if (!openGuestGate(memoGate)) return;
+    } else {
+      notify(`« ${verseRef} » est déjà dans Mes Versets à Retenir 🌿`);
+      return;
     }
+
+    const nowTs = Date.now();
+    const memoCard = createMemorizationCard({ ref: verseRef, texte: verseText, livre }, nowTs);
+    playPeaceTone();
+    triggerHaptic([25]);
+    notify(`« ${verseRef} » a été planté dans Mes Versets à Retenir 🌱`);
+    contributeCollectiveChallenge("col-memo-10", 1);
 
     setSaved((prev) => {
       const prevCards = prev.leitnerCards || {};
       const prevMemoCards = prev.memorizationCards || {};
-      const existing = prevCards[verseRef] || prevMemoCards[verseRef];
-      if (existing) {
-        notify(`« ${verseRef} » est déjà dans Mes Versets à Retenir 🌿`);
+      if (prevCards[verseRef] || prevMemoCards[verseRef]) {
         return prev;
       }
       const count = Array.isArray(prev.completedStages) ? prev.completedStages.length : 0;
       const capped = clampScore(count, prev.xp || 0, (prev.pearls || 0) + 1);
-      playPeaceTone();
-      triggerHaptic([25]);
-      notify(`« ${verseRef} » a été planté dans Mes Versets à Retenir 🌱`);
-      const memoCard = createMemorizationCard({ ref: verseRef, texte: verseText, livre }, Date.now());
-      contributeCollectiveChallenge("col-memo-10", 1);
       return {
         ...prev,
         pearls: capped.pearls,
@@ -1678,8 +1810,8 @@ function App() {
             titre: verseText.slice(0, 45) + "...",
             texte: verseText,
             box: 1,
-            lastReviewed: Date.now(),
-            nextReview: Date.now() + 24 * 3600 * 1000
+            lastReviewed: nowTs,
+            nextReview: nowTs + 24 * 3600 * 1000
           }
         },
         memorizationCards: {
@@ -1877,48 +2009,70 @@ function App() {
     { name: "Profil", icon: UserRound }
   ];
 
+  // Pièges de focus clavier et fermeture Échap WCAG 2.2 pour les 3 modales inline
+  const leitnerModalRef = useAccessibleModal(leitnerModalOpen, () => setLeitnerModalOpen(false));
+  const haltModalRef = useAccessibleModal(spiritualHaltModal, () => {
+    if (lampes > 0) setSpiritualHaltModal(false);
+  });
+  const shopModalRef = useAccessibleModal(graceShopModalOpen, () => setGraceShopModalOpen(false));
+
   // PAGE D'ACTION FIREBASE AUTH (/auth/action : réinitialisation mot de passe & vérification e-mail)
   const isAuthActionRoute =
     typeof window !== "undefined" &&
     /^\/auth\/action\/?$/i.test(window.location.pathname || "");
   if (isAuthActionRoute) {
     return (
-      <Suspense fallback={<div style={{ padding: 32, textAlign: "center" }}>Chargement de la vérification sécurisée…</div>}>
-        <AuthActionPage onDone={() => { window.location.href = "/"; }} />
-      </Suspense>
+      <ErrorBoundary>
+        <Suspense fallback={<div style={{ padding: 32, textAlign: "center" }}>Chargement de la vérification sécurisée…</div>}>
+          <AuthActionPage onDone={() => { window.location.href = "/"; }} />
+        </Suspense>
+      </ErrorBoundary>
     );
   }
 
   // PORTAIL D'ADMINISTRATION STRICTEMENT ISOLÉ SUR /admin (chargé paresseusement)
   if (isAdminRoute) {
     return (
-      <Suspense fallback={<div style={{ padding: 32, textAlign: "center" }}>Chargement du portail d'administration…</div>}>
-        <AdminPortalApp
-          leaderboard={leaderboard}
-          prayers={communityPrayers}
-          memorizationStats={memorizationStats}
-          completedStages={completedStages}
-          gameStats={saved.gameStats || {}}
-          epochStages={EPOCH_STAGES}
-          onBackToPublic={() => setIsAdminRoute(false)}
-        />
-      </Suspense>
+      <ErrorBoundary>
+        <Suspense fallback={<div style={{ padding: 32, textAlign: "center" }}>Chargement du portail d'administration…</div>}>
+          <AdminPortalApp
+            leaderboard={leaderboard}
+            prayers={communityPrayers}
+            memorizationStats={memorizationStats}
+            completedStages={completedStages}
+            gameStats={saved.gameStats || {}}
+            epochStages={EPOCH_STAGES}
+            onBackToPublic={() => setIsAdminRoute(false)}
+          />
+        </Suspense>
+      </ErrorBoundary>
     );
   }
 
   // PAGE D'ACCUEIL DE PRÉSENTATION & EMBARQUEMENT INITIAL (Landing Gate)
-  if (!hasSeenLanding && (!user || user.isAnonymous)) {
+  if (!hasSeenLanding && (forceShowLanding || !user || user.isAnonymous)) {
     return (
       <div className="landing-wrapper">
         <WelcomeLanding
           appIdentity={appIdentity}
-          onLoginClick={() => setAuthModalOpen(true)}
+          isAuthenticated={Boolean(user && !user.isAnonymous)}
+          onLoginClick={() => {
+            if (user && !user.isAnonymous) {
+              setForceShowLanding(false);
+              setHasSeenLanding(true);
+            } else {
+              setAuthModalOpen(true);
+            }
+          }}
           onStartAsGuest={() => {
             try {
               sessionStorage.setItem("pelerinage_entered_session_v1", "true");
             } catch {}
+            setForceShowLanding(false);
             setHasSeenLanding(true);
-            notify("Bienvenue sur le sentier, cher ami pèlerin 🌿");
+            if (!user || user.isAnonymous) {
+              notify("Bienvenue sur le sentier, cher ami pèlerin 🌿");
+            }
           }}
           nightMode={nightMode}
           setNightMode={setNightMode}
@@ -1938,6 +2092,7 @@ function App() {
                 try {
                   sessionStorage.setItem("pelerinage_entered_session_v1", "true");
                 } catch {}
+                setForceShowLanding(false);
                 setHasSeenLanding(true);
                 setAuthModalOpen(false);
                 notify("Bienvenue sur le sentier, cher ami pèlerin 🌿");
@@ -1947,6 +2102,7 @@ function App() {
                 try {
                   sessionStorage.setItem("pelerinage_entered_session_v1", "true");
                 } catch {}
+                setForceShowLanding(false);
                 setHasSeenLanding(true);
                 setAuthModalOpen(false);
               }}
@@ -1955,8 +2111,8 @@ function App() {
           </Suspense>
         )}
         {toast && (
-          <div className="toast">
-            <Sparkles size={18} />
+          <div className="toast" role="status" aria-live="polite" aria-atomic="true">
+            <Sparkles size={18} aria-hidden="true" />
             <span>{toast}</span>
           </div>
         )}
@@ -1966,18 +2122,23 @@ function App() {
 
   return (
     <div className={`app-shell ${sidebarCollapsed ? "sidebar-collapsed" : ""}`}>
+      <a href="#main-content" className="skip-link">Aller au contenu principal</a>
       <ConfettiCanvas active={confettiActive} onComplete={handleConfettiComplete} />
 
       {/* SIDEBAR DESKTOP PLIABLE VERS LA GAUCHE */}
-      <aside className={`sidebar ${sidebarCollapsed ? "collapsed" : ""}`} aria-hidden={sidebarCollapsed}>
+      <aside
+        className={`sidebar ${sidebarCollapsed ? "collapsed" : ""}`}
+        aria-hidden={sidebarCollapsed}
+        inert={sidebarCollapsed ? "" : undefined}
+      >
         <div className="brand">
           <div className="brand-mark">
             {appIdentity?.logoUrl ? (
-              <img src={appIdentity.logoUrl} alt={appIdentity.appName} className="brand-logo-img" />
+              <img src={appIdentity.logoUrl} alt="" className="brand-logo-img" />
             ) : (
               <>
-                <BookOpen size={24} />
-                <span>✦</span>
+                <BookOpen size={24} aria-hidden="true" />
+                <span aria-hidden="true">✦</span>
               </>
             )}
           </div>
@@ -1992,22 +2153,24 @@ function App() {
             title="Replier le menu vers la gauche pour plus d'espace"
             aria-label="Replier le menu latéral"
           >
-            <PanelLeftClose size={18} />
+            <PanelLeftClose size={18} aria-hidden="true" />
           </button>
         </div>
 
-        <nav>
+        <nav aria-label="Navigation principale">
           {navTabs.map(({ name, icon: Icon }) => (
             <button
               key={name}
+              type="button"
               className={`nav-link ${tab === name ? "active" : ""}`}
+              aria-current={tab === name ? "page" : undefined}
               onClick={() => {
                 setTab(name);
                 stopSpeech();
                 setAudioPlaying(false);
               }}
             >
-              <Icon size={19} />
+              <Icon size={19} aria-hidden="true" />
               <span>{name}</span>
               {name === "Jeux" && (
                 <span className="nav-count-badge" title="17 mini-jeux dont 8 nouveaux">17</span>
@@ -2015,14 +2178,16 @@ function App() {
             </button>
           ))}
           <button
+            type="button"
             className={`nav-link ${tab === "Fraternité" ? "active" : ""}`}
+            aria-current={tab === "Fraternité" ? "page" : undefined}
             onClick={() => {
               setTab("Fraternité");
               stopSpeech();
               setAudioPlaying(false);
             }}
           >
-            <Users size={19} />
+            <Users size={19} aria-hidden="true" />
             <span>Fraternité</span>
           </button>
         </nav>
@@ -2035,10 +2200,10 @@ function App() {
           <div className="mini-progress">
             <div>
               <span>{activeEpoch.nom}</span>
-              <b>{Math.round((completedStages.filter((id) => currentStages.some((s) => s.id === id)).length / currentStages.length) * 100)}%</b>
+              <b>{currentEpochProgressPct}%</b>
             </div>
             <div className="progress-track">
-              <i style={{ width: `${(completedStages.filter((id) => currentStages.some((s) => s.id === id)).length / currentStages.length) * 100}%` }} />
+              <i style={{ width: `${currentEpochProgressPct}%` }} />
             </div>
           </div>
           <div className="sync-status">
@@ -2049,10 +2214,13 @@ function App() {
           <button
             type="button"
             className="sidebar-presentation-btn"
-            onClick={() => setHasSeenLanding(false)}
+            onClick={() => {
+              setForceShowLanding(true);
+              setHasSeenLanding(false);
+            }}
             title="Revoir la présentation et l'accueil du Pèlerinage"
           >
-            <Sparkles size={14} />
+            <Sparkles size={14} aria-hidden="true" />
             <span>Présentation du jeu</span>
           </button>
 
@@ -2080,8 +2248,8 @@ function App() {
         </div>
       </aside>
 
-      {/* CONTENU PRINCIPAL */}
-      <main className="main-content">
+      {/* CONTENU PRINCIPAL & LANDMARKS TOP-LEVEL */}
+      <div className="main-content">
         {/* TOPBAR */}
         <header className="topbar">
           <div className="breadcrumb">
@@ -2093,14 +2261,14 @@ function App() {
               aria-label={sidebarCollapsed ? "Déplier le menu latéral" : "Replier le menu latéral"}
               aria-expanded={!sidebarCollapsed}
             >
-              {sidebarCollapsed ? <PanelLeftOpen size={18} /> : <PanelLeftClose size={18} />}
+              {sidebarCollapsed ? <PanelLeftOpen size={18} aria-hidden="true" /> : <PanelLeftClose size={18} aria-hidden="true" />}
             </button>
             {appIdentity?.appName && appIdentity.appName !== "Le Grand Pèlerinage" ? (
               <span className="hide-mobile breadcrumb-brand">{appIdentity.appName}</span>
             ) : (
               <span className="hide-mobile">Le Grand Pèlerinage</span>
             )}
-            <ChevronRight size={14} className="hide-mobile breadcrumb-sep" />
+            <ChevronRight size={14} className="hide-mobile breadcrumb-sep" aria-hidden="true" />
             <b>{tab}</b>
           </div>
 
@@ -2109,6 +2277,7 @@ function App() {
             <button
               type="button"
               className={`network-badge ${isOnline ? "online" : "offline"}`}
+              aria-label={isOnline ? "Statut réseau : En ligne et synchronisé" : "Statut réseau : Mode hors-ligne"}
               onClick={() => {
                 if (isOnline) {
                   notify("🟢 En ligne : synchronisé avec la base commune de tous les joueurs.");
@@ -2118,7 +2287,7 @@ function App() {
               }}
               title={isOnline ? "En ligne · Synchronisé avec la base commune" : "Hors ligne · Progrès conservés localement"}
             >
-              {isOnline ? <Wifi size={14} /> : <WifiOff size={14} />}
+              {isOnline ? <Wifi size={14} aria-hidden="true" /> : <WifiOff size={14} aria-hidden="true" />}
               <span className="hide-wide-only">{isOnline ? "En ligne" : "Hors ligne"}</span>
             </button>
 
@@ -2127,31 +2296,35 @@ function App() {
               <button
                 type="button"
                 className="pwa-topbar-install-btn"
+                aria-label="Installer l'application sur cet appareil"
                 onClick={handleInstallPwa}
                 title="Installer Le Grand Pèlerinage sur votre appareil (PWA)"
               >
-                <Download size={14} />
+                <Download size={14} aria-hidden="true" />
                 <span className="hide-compact">Installer</span>
               </button>
             )}
 
             {/* BOUTON MODE NUIT PAISIBLE */}
             <button
+              type="button"
               className="icon-button"
               onClick={() => setNightMode((n) => !n)}
               aria-label={nightMode ? "Passer en mode jour" : "Passer en mode nuit paisible"}
+              aria-pressed={nightMode}
               title={nightMode ? "Mode Jour" : "Mode Nuit Paisible"}
             >
-              {nightMode ? <Sun size={18} /> : <Moon size={18} />}
+              {nightMode ? <Sun size={18} aria-hidden="true" /> : <Moon size={18} aria-hidden="true" />}
             </button>
 
             <button
               type="button"
               className="invite-badge-btn"
+              aria-label={`Mes versets à retenir (${memorizationStats.dueCount} à réviser)`}
               onClick={() => setMemorizationHubOpen(true)}
               title="Je retiens la Parole — Mes Versets à Retenir (4 étapes)"
             >
-              <Leaf size={15} />
+              <Leaf size={15} aria-hidden="true" />
               <span className="hide-compact">Versets{memorizationStats.dueCount > 0 ? ` (${memorizationStats.dueCount})` : ""}</span>
             </button>
 
@@ -2159,32 +2332,34 @@ function App() {
               type="button"
               className="icon-button v2-bell-btn"
               onClick={() => setNotifCenterOpen(true)}
-              aria-label="Centre de notifications"
+              aria-label={`Centre de notifications (${unreadNotificationsCount} non lues)`}
               title="Notifications et rappels"
             >
-              <Bell size={18} />
+              <Bell size={18} aria-hidden="true" />
               {unreadNotificationsCount > 0 && (
-                <span className="v2-bell-badge">{unreadNotificationsCount}</span>
+                <span className="v2-bell-badge" aria-hidden="true">{unreadNotificationsCount}</span>
               )}
             </button>
 
             <button
+              type="button"
               className="icon-button hide-mobile"
               onClick={() => notify("Tu es fidèle dans ta marche. Que la paix soit avec toi !")}
               aria-label="Encouragement du jour"
               title="Pensée spirituelle"
             >
-              <Sparkles size={18} />
+              <Sparkles size={18} aria-hidden="true" />
             </button>
 
             {/* BOUTON INVITER UN AMI & PARTAGER */}
             <button
               type="button"
               className="invite-badge-btn"
+              aria-label="Inviter un ami ou partager mon score"
               onClick={openInviteGuarded}
               title={isGuest && guestPolicy.enabled ? "Connecte-toi pour inviter un ami et partager ton score" : "Inviter un ami ou partager ton score"}
             >
-              <UserPlus size={15} />
+              <UserPlus size={15} aria-hidden="true" />
               <span className="hide-compact">{isGuest && guestPolicy.enabled ? "🔒 Inviter" : "Inviter"}</span>
             </button>
 
@@ -2192,6 +2367,7 @@ function App() {
             <button
               type="button"
               className={`lampes-badge ${lampes <= 1 ? "alert" : ""}`}
+              aria-label={`Lampes de foi : ${lampes} sur 5`}
               onClick={() => {
                 if (lampes < 5) {
                   setSpiritualHaltModal(true);
@@ -2201,7 +2377,7 @@ function App() {
               }}
               title={`Lampes de foi : ${lampes}/5 - Clique pour une halte au puits de Jacob`}
             >
-              <span className="lampes-icon">🪔</span>
+              <span className="lampes-icon" aria-hidden="true">🪔</span>
               <span className="lampes-count">{lampes}/5</span>
             </button>
 
@@ -2209,26 +2385,27 @@ function App() {
               <button
                 type="button"
                 className="user-auth-badge show-below-wide"
+                aria-label={`Mon profil (${displayProfileName})`}
                 onClick={() => setTab("Profil")}
                 title={`Connecté : ${user.email || displayProfileName} (Synchronisé sur tous vos appareils)`}
               >
-                <span className="sync-dot" />
+                <span className="sync-dot" aria-hidden="true" />
                 <span className="auth-badge-name">{displayProfileName}</span>
               </button>
             ) : (
               <button
                 type="button"
-                className="user-auth-badge guest"
+                className="user-auth-badge guest show-below-wide"
                 onClick={() => setAuthModalOpen(true)}
                 title="Connecte-toi pour sauvegarder ton pèlerinage sur tous tes appareils"
               >
-                <LogIn size={15} />
+                <LogIn size={15} aria-hidden="true" />
                 <span className="auth-badge-name">Connexion</span>
               </button>
             )}
 
-            <button className="profile-chip hide-mobile" onClick={() => setTab("Profil")}>
-              <span className="avatar">
+            <button type="button" className="profile-chip hide-mobile" onClick={() => setTab("Profil")}>
+              <span className="avatar" aria-hidden="true">
                 {(!isGuest && saved?.profileDetails?.avatar) || "🌿"}
                 {user && !user.isAnonymous && <i className="avatar-sync-dot" aria-hidden="true" />}
               </span>
@@ -2236,17 +2413,18 @@ function App() {
                 {displayProfileName}
                 <small>{isGuest ? "Mode Invité" : `Niveau ${completedStages.length >= 4 ? 2 : 1}`}</small>
               </span>
-              <ChevronRight size={15} />
+              <ChevronRight size={15} aria-hidden="true" />
             </button>
           </div>
         </header>
 
+        <main id="main-content" className="main-workspace-body" tabIndex={-1}>
         {/* BANDEAU COMPTE SUSPENDU PAR L'ADMINISTRATION */}
         {blockedAccountNotice && (
-          <div className="callout" role="alert" style={{ margin: "12px 20px 0", borderColor: "#dc2626", background: "rgba(239,68,68,0.08)" }}>
+          <div className="callout suspended-account-callout" role="alert">
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 10, flexWrap: "wrap" }}>
               <div>
-                <strong style={{ color: "#b91c1c" }}>🚫 Accès au compte temporairement suspendu</strong>
+                <strong className="suspended-alert-title">🚫 Accès au compte temporairement suspendu</strong>
                 <p style={{ margin: "4px 0 0", fontSize: 13 }}>{blockedAccountNotice.reason}</p>
               </div>
               <button type="button" className="secondary-button" style={{ padding: "6px 10px", fontSize: 12 }} onClick={() => setBlockedAccountNotice(null)}>
@@ -2394,9 +2572,9 @@ function App() {
                     <div className="league-info">
                       <div className="league-title-row">
                         <span className="league-eyebrow">LIGUE CÉLESTE</span>
-                        <h4 className="league-name" style={{ color: league.color }}>
+                        <h2 className="league-name" style={{ color: league.color }}>
                           Ligue {league.nom}
-                        </h4>
+                        </h2>
                       </div>
                       <p className="league-perk">{league.perks}</p>
                       <div className="league-progress-track">
@@ -2469,9 +2647,16 @@ function App() {
               </button>
 
               {doveVisible && (
-                <div className="dove-speech-bubble" onClick={() => setDoveVisible(false)}>
+                <div className="dove-speech-bubble" role="status" aria-live="polite">
                   <p className="dove-bubble-text">{doveMessage}</p>
-                  <span className="dove-bubble-tip">Toucher pour refermer 🌿</span>
+                  <button
+                    type="button"
+                    className="dove-bubble-tip"
+                    onClick={() => setDoveVisible(false)}
+                    aria-label="Fermer le message de la Colombe"
+                  >
+                    Fermer 🌿
+                  </button>
                 </div>
               )}
             </div>
@@ -2505,10 +2690,10 @@ function App() {
                   </div>
                   <div className="progress-label">
                     <span>Avancement de l'époque</span>
-                    <b>{completedStages.filter((id) => currentStages.some((s) => s.id === id)).length} / {currentStages.length}</b>
+                    <b>{currentEpochCompletedCount} / {currentStages.length}</b>
                   </div>
                   <div className="progress-track">
-                    <i style={{ width: `${(completedStages.filter((id) => currentStages.some((s) => s.id === id)).length / currentStages.length) * 100}%` }} />
+                    <i style={{ width: `${currentEpochProgressPct}%` }} />
                   </div>
                   <button className="primary-button full" onClick={() => startStage(frontierStage?.id)}>
                     Continuer l'aventure <ChevronRight size={17} />
@@ -2589,7 +2774,7 @@ function App() {
 
                 <div className="leitner-garden-cta">
                   <div>
-                    <h4>Enracine la Parole dans ton quotidien</h4>
+                    <h3>Enracine la Parole dans ton quotidien</h3>
                     <p>Grâce au cycle de révision espacée (1j, 3j, 1sem, 1mois), chaque verset médité s'ancre durablement dans ton cœur.</p>
                   </div>
                   <button
@@ -2669,12 +2854,12 @@ function App() {
 
                 <div className="hud-game-stats">
                   <div className="hud-stat-pill" title="Étoiles de maîtrise accumulées">
-                    <Star size={16} className="stat-star-icon" fill="currentColor" />
-                    <span>{completedStages.filter((id) => currentStages.some((s) => s.id === id)).length * 3}</span>
+                    <Star size={16} className="stat-star-icon" fill="currentColor" aria-hidden="true" />
+                    <span>{currentEpochCompletedCount * 3}</span>
                   </div>
                   <div className="hud-stat-pill" title="Progression de l'époque">
-                    <Trophy size={16} className="stat-trophy-icon" />
-                    <span>{completedStages.filter((id) => currentStages.some((s) => s.id === id)).length} / {currentStages.length}</span>
+                    <Trophy size={16} className="stat-trophy-icon" aria-hidden="true" />
+                    <span>{currentEpochCompletedCount} / {currentStages.length}</span>
                   </div>
                 </div>
               </div>
@@ -2687,8 +2872,10 @@ function App() {
                   return (
                   <button
                     key={epoch.id}
+                    type="button"
                     className={`epoch-card ${selectedEpochId === epoch.id ? "active" : ""} ${epochOpen ? "" : "locked"}`}
-                    aria-disabled={guestEpochCheck.allowed && !epochOpen}
+                    aria-pressed={selectedEpochId === epoch.id}
+                    aria-disabled={!epochOpen}
                     onClick={() => {
                       if (!guestEpochCheck.allowed) {
                         openGuestGate(guestEpochCheck);
@@ -2703,8 +2890,10 @@ function App() {
                       setSelectedEpochId(epoch.id);
                       const stages = EPOCH_STAGES[epoch.id] || EPOCH_STAGES.racines;
                       const nextStage = firstOpenStage(stages, completedStages);
-                      if (nextStage) setActiveStageId(nextStage.id);
-                      resetStageExercise();
+                      if (nextStage) {
+                        setActiveStageId(nextStage.id);
+                        resetStageExercise(nextStage, { startTimer: false });
+                      }
                       notify(`Sentier : ${epoch.nom} ✨`);
                     }}
                   >
@@ -2729,15 +2918,15 @@ function App() {
               <div>
                 <b>{activeEpoch.nom}</b>
                 <small>
-                  {completedStages.filter((id) => currentStages.some((s) => s.id === id)).length} sur {currentStages.length} quêtes accomplies
+                  {currentEpochCompletedCount} sur {currentStages.length} quêtes accomplies
                 </small>
               </div>
               <div className="summary-progress">
                 <div className="progress-track">
-                  <i style={{ width: `${(completedStages.filter((id) => currentStages.some((s) => s.id === id)).length / currentStages.length) * 100}%` }} />
+                  <i style={{ width: `${currentEpochProgressPct}%` }} />
                 </div>
                 <small>
-                  {Math.round((completedStages.filter((id) => currentStages.some((s) => s.id === id)).length / currentStages.length) * 100)}% de maîtrise
+                  {currentEpochProgressPct}% de maîtrise
                 </small>
               </div>
             </div>
@@ -2812,7 +3001,7 @@ function App() {
                         startStage(node.id);
                       }}
                       aria-label={!guestNodeGate.allowed ? `${node.titre}, compte gratuit requis` : unlocked ? node.titre : `${node.titre}, verrouillée`}
-                      aria-disabled={guestNodeGate.allowed && !unlocked}
+                      aria-disabled={!unlocked}
                     >
                       <span className="node-circle">
                         {isDone ? <Check size={20} /> : unlocked ? <span>{nodeIndex + 1}</span> : <LockKeyhole size={16} />}
@@ -2946,14 +3135,16 @@ function App() {
         {/* 3. ONGLET EXERCICE / ATELIER VIVANT (COMPACT, SANS SCROLL, ÉTAPE VISIBLE) */}
         {tab === "Exercice" && (() => {
           const isBonusStage = BONUS_STAGES.some((b) => b.id === currentStage.id);
-          const allEpochStages = Object.values(EPOCH_STAGES).flat();
           const epochFoundIdx = currentStages.findIndex((s) => s.id === currentStage.id);
           const epochStageIdx = epochFoundIdx >= 0 ? epochFoundIdx + 1 : 1;
           const epochStageTotal = Math.max(1, currentStages.length);
-          const globalFoundIdx = allEpochStages.findIndex((s) => s.id === currentStage.id);
+          const globalFoundIdx = allEpochStagesList.findIndex((s) => s.id === currentStage.id);
           const globalStageIdx = globalFoundIdx >= 0 ? globalFoundIdx + 1 : 1;
-          const globalStageTotal = Math.max(1, allEpochStages.length);
+          const globalStageTotal = Math.max(1, allEpochStagesList.length);
           const stageProgressPct = isBonusStage ? 100 : Math.round((epochStageIdx / epochStageTotal) * 100);
+          const clearNonWinningFeedback = () => {
+            if (exerciseFeedback && !exerciseWon) setExerciseFeedback("");
+          };
           return (
           <section className="page exercise-page">
             <div className="exercise-shell">
@@ -3104,7 +3295,7 @@ function App() {
                             key={i}
                             type="button"
                             data-slot-index={i}
-                            draggable={!!wordInSlot && !exerciseFeedback}
+                            draggable={!!wordInSlot && !exerciseWon}
                             className={`word-slot ${wordInSlot ? "filled" : ""} ${isSlotOver ? "drag-over" : ""} ${isBeingDragged ? "is-dragging" : ""}`}
                             onDragStart={(e) => handleDragStartFromSlot(e, wordInSlot, i)}
                             onDragOver={(e) => handleDragOverSlot(e, i)}
@@ -3112,14 +3303,15 @@ function App() {
                             onDrop={(e) => handleDropOnSlot(e, i)}
                             onDragEnd={handleDragEnd}
                             onTouchStart={(e) => {
-                              if (wordInSlot) {
+                              if (wordInSlot && !exerciseWon) {
                                 handleTouchStart(e, { type: "slot", word: wordInSlot, index: i });
                               }
                             }}
                             onTouchMove={handleTouchMove}
                             onTouchEnd={handleTouchEnd}
                             onClick={() => {
-                              if (!exerciseFeedback && wordInSlot) {
+                              if (!exerciseWon && wordInSlot) {
+                                clearNonWinningFeedback();
                                 handleRemoveWordFromSlot(i);
                               }
                             }}
@@ -3147,20 +3339,21 @@ function App() {
                           <button
                             key={idx}
                             type="button"
-                            disabled={isUsed || !!exerciseFeedback}
-                            draggable={!isUsed && !exerciseFeedback}
+                            disabled={isUsed || exerciseWon}
+                            draggable={!isUsed && !exerciseWon}
                             className={`word-tile ${isUsed ? "used" : ""} ${isTileDragging ? "is-dragging" : ""}`}
                             onDragStart={(e) => handleDragStartFromBank(e, word)}
                             onDragEnd={handleDragEnd}
                             onTouchStart={(e) => {
-                              if (!isUsed) {
+                              if (!isUsed && !exerciseWon) {
                                 handleTouchStart(e, { type: "bank", word });
                               }
                             }}
                             onTouchMove={handleTouchMove}
                             onTouchEnd={handleTouchEnd}
                             onClick={() => {
-                              if (isUsed || exerciseFeedback) return;
+                              if (isUsed || exerciseWon) return;
+                              clearNonWinningFeedback();
                               handlePlaceWordInSlot(word);
                             }}
                             title={isUsed ? "Déjà placé" : "Clique ou glisse vers une case"}
@@ -3192,9 +3385,14 @@ function App() {
                     {(shuffledQcmOptions.length > 0 ? shuffledQcmOptions : currentStage.options).map((opt, idx) => (
                       <button
                         key={idx}
+                        type="button"
                         className={`qcm-option ${selectedQcmIndex === idx ? "selected" : ""}`}
-                        disabled={!!exerciseFeedback}
-                        onClick={() => setSelectedQcmIndex(idx)}
+                        aria-pressed={selectedQcmIndex === idx}
+                        disabled={exerciseWon}
+                        onClick={() => {
+                          clearNonWinningFeedback();
+                          setSelectedQcmIndex(idx);
+                        }}
                       >
                         <span className="qcm-bullet">{String.fromCharCode(65 + idx)}</span>
                         <span>{opt.text}</span>
@@ -3216,9 +3414,14 @@ function App() {
                       {(shuffledClozeOptions.length > 0 ? shuffledClozeOptions : currentStage.options).map((opt) => (
                         <button
                           key={opt}
+                          type="button"
                           className={`word-tile ${selectedCloze === opt ? "used" : ""}`}
-                          disabled={!!exerciseFeedback}
-                          onClick={() => setSelectedCloze(opt)}
+                          aria-pressed={selectedCloze === opt}
+                          disabled={exerciseWon}
+                          onClick={() => {
+                            clearNonWinningFeedback();
+                            setSelectedCloze(opt);
+                          }}
                         >
                           {opt}
                         </button>
@@ -3248,8 +3451,12 @@ function App() {
                               key={`left-${idx}`}
                               type="button"
                               className={`pair-card left-card ${isMatched ? "matched" : ""} ${isSelected ? "selected" : ""}`}
-                              disabled={isMatched || !!exerciseFeedback}
-                              onClick={() => handlePairCardClick(idx, "left")}
+                              aria-pressed={isSelected}
+                              disabled={isMatched || exerciseWon}
+                              onClick={() => {
+                                clearNonWinningFeedback();
+                                handlePairCardClick(idx, "left");
+                              }}
                             >
                               <span className="pair-bullet">{isMatched ? "✓" : idx + 1}</span>
                               <span className="pair-text">{p.left}</span>
@@ -3268,8 +3475,12 @@ function App() {
                               key={`right-${rIdx}`}
                               type="button"
                               className={`pair-card right-card ${isMatched ? "matched" : ""} ${isSelected ? "selected" : ""}`}
-                              disabled={isMatched || !!exerciseFeedback}
-                              onClick={() => handlePairCardClick(item.origIndex, "right")}
+                              aria-pressed={isSelected}
+                              disabled={isMatched || exerciseWon}
+                              onClick={() => {
+                                clearNonWinningFeedback();
+                                handlePairCardClick(item.origIndex, "right");
+                              }}
                             >
                               <span className="pair-bullet">{isMatched ? "✓" : String.fromCharCode(65 + rIdx)}</span>
                               <span className="pair-text">{item.text}</span>
@@ -3293,26 +3504,30 @@ function App() {
                       <button
                         type="button"
                         className={`tf-button tf-true ${tfAnswer === true ? "active" : ""}`}
-                        disabled={!!exerciseFeedback}
+                        aria-pressed={tfAnswer === true}
+                        disabled={exerciseWon}
                         onClick={() => {
+                          clearNonWinningFeedback();
                           setTfAnswer(true);
                           triggerHaptic(20);
                         }}
                       >
-                        <span className="tf-icon">✅</span>
+                        <span className="tf-icon" aria-hidden="true">✅</span>
                         <span className="tf-label">VRAI</span>
                       </button>
 
                       <button
                         type="button"
                         className={`tf-button tf-false ${tfAnswer === false ? "active" : ""}`}
-                        disabled={!!exerciseFeedback}
+                        aria-pressed={tfAnswer === false}
+                        disabled={exerciseWon}
                         onClick={() => {
+                          clearNonWinningFeedback();
                           setTfAnswer(false);
                           triggerHaptic(20);
                         }}
                       >
-                        <span className="tf-icon">❌</span>
+                        <span className="tf-icon" aria-hidden="true">❌</span>
                         <span className="tf-label">FAUX</span>
                       </button>
                     </div>
@@ -3323,7 +3538,7 @@ function App() {
                 {currentStage.type === "whosaid" && (
                   <div className="whosaid-container">
                     <div className="whosaid-quote-card">
-                      <span className="quote-ornament">“</span>
+                      <span className="quote-ornament" aria-hidden="true">“</span>
                       <p className="whosaid-quote-text">{currentStage.quote}</p>
                       <span className="whosaid-instruction">Qui a prononcé cette parole dans les Saintes Écritures ?</span>
                     </div>
@@ -3339,18 +3554,20 @@ function App() {
                             key={idx}
                             type="button"
                             className={`whosaid-speaker-card ${isSelected ? "selected" : ""}`}
-                            disabled={!!exerciseFeedback}
+                            aria-pressed={isSelected}
+                            disabled={exerciseWon}
                             onClick={() => {
+                              clearNonWinningFeedback();
                               setWhosaidSelected(spName);
                               triggerHaptic(20);
                             }}
                           >
-                            <span className="speaker-avatar">{spAvatar}</span>
+                            <span className="speaker-avatar" aria-hidden="true">{spAvatar}</span>
                             <div className="speaker-info">
                               <span className="speaker-name">{spName}</span>
                               <span className="speaker-role">{spRole}</span>
                             </div>
-                            {isSelected && <span className="speaker-check">✦</span>}
+                            {isSelected && <span className="speaker-check" aria-hidden="true">✦</span>}
                           </button>
                         );
                       })}
@@ -3360,16 +3577,20 @@ function App() {
 
                 {/* ENCART DE RETOUR PEDAGOGIQUE ET DISTINCTION ÉCRITURE / MÉDITATION */}
                 {exerciseFeedback && (
-                  <div className={`feedback ${exerciseFeedback.startsWith("Bravo") ? "success" : "try-again"}`}>
-                    <span className="feedback-icon">{exerciseFeedback.startsWith("Bravo") ? "✨" : "🌿"}</span>
+                  <div
+                    className={`feedback ${exerciseWon ? "success" : "try-again"}`}
+                    role={exerciseWon ? "status" : "alert"}
+                    aria-live="polite"
+                  >
+                    <span className="feedback-icon" aria-hidden="true">{exerciseWon ? "✨" : "🌿"}</span>
                     <div style={{ width: "100%" }}>
                       <b>{exerciseFeedback}</b>
-                      {exerciseFeedback.startsWith("Bravo") && (
+                      {exerciseWon && (
                         <>
                           {currentStage.ref && (
                             <div className="scripture-source-card">
                               <div className="scripture-source-tag">
-                                <BookOpen size={12} /> {currentStage.ref} · Texte Biblique (Louis Segond 1910)
+                                <BookOpen size={12} aria-hidden="true" /> {currentStage.ref} · Texte Biblique (Louis Segond 1910)
                               </div>
                               <p style={{ margin: 0, fontStyle: "italic", fontSize: "14px", lineHeight: "1.6" }}>
                                 « {currentStage.motsCorrects ? currentStage.motsCorrects.join(" ") : (currentStage.quote || (currentStage.phraseAvant ? `${currentStage.phraseAvant}${currentStage.motCorrect}${currentStage.phraseApres}` : currentStage.titre))} »
@@ -3379,7 +3600,7 @@ function App() {
                           {currentStage.explication && (
                             <div className="meditation-note-card">
                               <div className="meditation-tag">
-                                <Sparkles size={12} /> Éclairage spirituel & Méditation
+                                <Sparkles size={12} aria-hidden="true" /> Éclairage spirituel & Méditation
                               </div>
                               <p style={{ margin: 0 }}>{currentStage.explication}</p>
                             </div>
@@ -3391,9 +3612,9 @@ function App() {
                 )}
 
                 <div className="exercise-buttons">
-                  {exerciseFeedback ? (
+                  {exerciseWon || exerciseFeedback ? (
                     <button type="button" className="secondary-button" onClick={() => resetStageExercise()}>
-                      <RotateCcw size={17} /> Recommencer
+                      <RotateCcw size={17} aria-hidden="true" /> Recommencer
                     </button>
                   ) : (
                     <button type="button" className="secondary-button" onClick={() => resetStageExercise()}>
@@ -3401,13 +3622,13 @@ function App() {
                     </button>
                   )}
 
-                  {exerciseFeedback.startsWith("Bravo") ? (
-                    <button className="primary-button" onClick={nextStage}>
-                      Continuer mon pèlerinage <ChevronRight size={17} />
+                  {exerciseWon ? (
+                    <button type="button" className="primary-button" onClick={nextStage}>
+                      Continuer mon pèlerinage <ChevronRight size={17} aria-hidden="true" />
                     </button>
                   ) : (
-                    <button className="primary-button" onClick={validateExercise}>
-                      Vérifier ma réponse <ChevronRight size={17} />
+                    <button type="button" className="primary-button" onClick={validateExercise}>
+                      Vérifier ma réponse <ChevronRight size={17} aria-hidden="true" />
                     </button>
                   )}
                 </div>
@@ -3420,29 +3641,35 @@ function App() {
         {/* 3B. ONGLET JEUX BIBLIQUES V2.0 */}
         {tab === "Jeux" && (
           <section className="page">
-            <Suspense fallback={<div className="card" style={{ padding: 24 }}>Chargement de l'Espace Jeux Bibliques…</div>}>
-              <GamesHubView
-                pelerinName={displayProfileName}
-                pedagogicalProfile={saved.pedagogicalProfile || "explorateur"}
-                dailyChallengeHistory={saved.dailyChallengeHistory || {}}
-                gameStats={saved.gameStats || {}}
-                gamesAdminConfig={gamesAdminConfig}
-                systemFlags={systemFlags}
-                isGuest={isGuest}
-                authResolved={authResolved}
-                initialGameId={activeGameId}
-                onActiveGameChange={setActiveGameId}
-                guestPolicy={guestPolicy}
-                onRequireAuth={openGuestGate}
-                onGuestCounterChanged={() => setGuestCounterTick((t) => t + 1)}
-                onReward={handleV2GameReward}
-                onDailyCompleted={handleDailyChallengeCompleted}
-                onAnchorVerse={handleAnchorVerse}
-                onOpenArena={openArenaGuarded}
-                onOpen66Books={openBible66Guarded}
-                onToast={notify}
-              />
-            </Suspense>
+            <ErrorBoundary
+              title="Espace Jeux momentanément indisponible"
+              resetLabel="Revenir au hub"
+              onReset={() => setActiveGameId("hub")}
+            >
+              <Suspense fallback={<div className="card" style={{ padding: 24 }}>Chargement de l'Espace Jeux Bibliques…</div>}>
+                <GamesHubView
+                  pelerinName={displayProfileName}
+                  pedagogicalProfile={saved.pedagogicalProfile || "explorateur"}
+                  dailyChallengeHistory={saved.dailyChallengeHistory || {}}
+                  gameStats={saved.gameStats || {}}
+                  gamesAdminConfig={gamesAdminConfig}
+                  systemFlags={systemFlags}
+                  isGuest={isGuest}
+                  authResolved={authResolved}
+                  initialGameId={activeGameId}
+                  onActiveGameChange={setActiveGameId}
+                  guestPolicy={guestPolicy}
+                  onRequireAuth={openGuestGate}
+                  onGuestCounterChanged={() => setGuestCounterTick((t) => t + 1)}
+                  onReward={handleV2GameReward}
+                  onDailyCompleted={handleDailyChallengeCompleted}
+                  onAnchorVerse={handleAnchorVerse}
+                  onOpenArena={openArenaGuarded}
+                  onOpen66Books={openBible66Guarded}
+                  onToast={notify}
+                />
+              </Suspense>
+            </ErrorBoundary>
           </section>
         )}
 
@@ -3599,42 +3826,37 @@ function App() {
                 <h3>Une pensée pour aujourd'hui</h3>
                 <p>Garde une prière, une gratitude ou une promesse reçue dans le secret de ton cœur.</p>
 
+                <label htmlFor="carnet-reflection-input" className="sr-only">
+                  Note personnelle, gratitude ou prière
+                </label>
                 <textarea
+                  id="carnet-reflection-input"
                   placeholder="Une pensée, une gratitude, une prière personnelle…"
                   value={reflectionInput}
                   onChange={(e) => setReflectionInput(e.target.value)}
                 />
 
                 <button
+                  type="button"
                   className="primary-button full"
                   onClick={() => handleSaveNote(`${currentBibleChapter.livre} ${currentBibleChapter.chapitre}`)}
                 >
-                  Enregistrer ma prière <Heart size={16} />
+                  Enregistrer ma prière <Heart size={16} aria-hidden="true" />
                 </button>
 
                 {carnetNotes.length > 0 && (
                   <div style={{ marginTop: "24px" }}>
-                    <small style={{ fontWeight: 800, color: "#167240" }}>
+                    <small className="carnet-notes-heading">
                       TES DERNIÈRES PENSÉES ({carnetNotes.length})
                     </small>
                     <div style={{ maxHeight: "200px", overflowY: "auto", marginTop: "10px" }}>
                       {carnetNotes.slice(0, 3).map((n) => (
-                        <div
-                          key={n.id}
-                          style={{
-                            background: "rgba(255,255,255,0.8)",
-                            border: "1px solid #d8e9de",
-                            borderRadius: "10px",
-                            padding: "10px",
-                            marginBottom: "8px",
-                            fontSize: "12px"
-                          }}
-                        >
-                          <small style={{ color: "#4f6273", display: "block", marginBottom: "4px" }}>
+                        <div key={n.id} className="carnet-note-item">
+                          <small className="carnet-note-meta">
                             {n.date} · {n.source}
                           </small>
-                          <p style={{ margin: 0, color: "#17324d", fontStyle: "italic" }}>
-                            {n.texte.slice(0, 90)}...
+                          <p className="carnet-note-text">
+                            {n.texte.length > 90 ? `${n.texte.slice(0, 90)}…` : n.texte}
                           </p>
                         </div>
                       ))}
@@ -3771,21 +3993,30 @@ function App() {
                     <b style={{ fontSize: "13px" }}>{displayProfileName}</b>
                     <small style={{ color: "var(--muted)", marginLeft: "auto" }}>Déposer une intention</small>
                   </div>
+                  <label htmlFor="prayer-composer-input" className="sr-only">
+                    Intention de prière ou action de grâce
+                  </label>
                   <textarea
+                    id="prayer-composer-input"
                     placeholder="Partage une prière, une gratitude ou un besoin de soutien avec tes frères et sœurs…"
                     value={newPrayerText}
                     onChange={(e) => setNewPrayerText(e.target.value)}
                   />
                   <div style={{ display: "flex", justifyContent: "flex-end" }}>
-                    <button className="primary-button" onClick={handleCreatePrayer}>
-                      <Send size={15} /> Déposer ma prière
+                    <button type="button" className="primary-button" onClick={handleCreatePrayer}>
+                      <Send size={15} aria-hidden="true" /> Déposer ma prière
                     </button>
                   </div>
                 </div>
               )}
 
               <div className="prayers-list">
-                {communityPrayers.length === 0 ? (
+                {communityLoading && communityPrayers.length === 0 ? (
+                  <div className="callout" role="status" style={{ textAlign: "center", padding: "22px 16px" }}>
+                    <p style={{ margin: "0 0 4px", fontWeight: 700 }}>⏳ Chargement des intentions de prière…</p>
+                    <small className="muted">Récupération du mur fraternel en cours.</small>
+                  </div>
+                ) : communityPrayers.length === 0 ? (
                   <div className="callout" style={{ textAlign: "center", padding: "22px 16px" }}>
                     <p style={{ margin: "0 0 4px", fontWeight: 700 }}>🕊️ Aucune intention déposée pour le moment</p>
                     <small className="muted">Sois le premier à partager une prière ou une action de grâce avec la communauté !</small>
@@ -3833,7 +4064,12 @@ function App() {
                   <span style={{ fontSize: "12px", color: "var(--muted)" }}>Mis à jour en temps réel</span>
                 </div>
 
-                {leaderboard.length === 0 ? (
+                {communityLoading && leaderboard.length === 0 ? (
+                  <div className="callout" role="status" style={{ textAlign: "center", padding: "22px 16px" }}>
+                    <p style={{ margin: "0 0 4px", fontWeight: 700 }}>⏳ Chargement du podium fraternel…</p>
+                    <small className="muted">Mise à jour du classement réel de l'église.</small>
+                  </div>
+                ) : leaderboard.length === 0 ? (
                   <div className="callout" style={{ textAlign: "center", padding: "22px 16px" }}>
                     <p style={{ margin: "0 0 4px", fontWeight: 700 }}>🏆 Le podium attend les premiers pèlerins inscrits</p>
                     <small className="muted">Connecte-toi et accomplis des étapes pour apparaître dans le classement réel de l'église.</small>
@@ -3877,7 +4113,7 @@ function App() {
                               <b className="fraternite-rank-name">{item.nom}</b>
                               <small style={{ color: "var(--muted)", fontSize: "11px" }}>{item.niveau}</small>
                             </div>
-                            <b style={{ fontSize: "13px", color: "#0756a5" }}>{item.points} XP</b>
+                            <b className="fraternite-rank-xp">{item.points} XP</b>
                           </div>
                         ))}
                       </div>
@@ -3945,6 +4181,8 @@ function App() {
                     id="pelerin-name"
                     value={isGuest ? GUEST_DEFAULT_NAME : profileName}
                     readOnly={isGuest}
+                    aria-invalid={Boolean(pseudoError)}
+                    aria-describedby={pseudoError ? "pseudo-error-msg" : undefined}
                     onChange={(e) => {
                       if (isGuest) return;
                       setProfileName(e.target.value.slice(0, 30));
@@ -3963,17 +4201,17 @@ function App() {
                     disabled={isSavingPseudo}
                     title={isGuest ? "Connecte-toi pour choisir et réserver ton nom unique" : "Vérifier et réserver ce nom unique dans la base de données commune"}
                   >
-                    {isSavingPseudo ? <RefreshCw size={13} className="spin-icon" /> : <ShieldCheck size={13} />}
+                    {isSavingPseudo ? <RefreshCw size={13} className="spin-icon" aria-hidden="true" /> : <ShieldCheck size={13} aria-hidden="true" />}
                     <span>{isGuest ? "🔒 Choisir mon pseudo" : "Valider l'unicité"}</span>
                   </button>
                 </div>
                 {pseudoError && (
-                  <p style={{ color: "#dc2626", fontSize: "12px", margin: "4px 0 10px", fontWeight: 600 }}>
+                  <p id="pseudo-error-msg" role="alert" className="profile-feedback-error">
                     ⚠️ {pseudoError}
                   </p>
                 )}
                 {pseudoSuccess && (
-                  <p style={{ color: "#16a34a", fontSize: "12px", margin: "4px 0 10px", fontWeight: 600 }}>
+                  <p role="status" className="profile-feedback-success">
                     {pseudoSuccess}
                   </p>
                 )}
@@ -3983,8 +4221,8 @@ function App() {
                   <div className="profile-sync-card">
                     <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "6px" }}>
                       <b style={{ fontSize: "13px", color: "var(--text)" }}>Compte Pèlerin Synchronisé</b>
-                      <span className="pill" style={{ background: "#e8f7ed", color: "#159447", fontSize: "11px", padding: "2px 8px" }}>
-                        <Globe size={12} style={{ display: "inline", verticalAlign: "middle", marginRight: "3px" }} /> Multi-appareils
+                      <span className="pill profile-sync-pill">
+                        <Globe size={12} aria-hidden="true" style={{ display: "inline", verticalAlign: "middle", marginRight: "3px" }} /> Multi-appareils
                       </span>
                     </div>
                     <p style={{ margin: "0 0 10px", fontSize: "12px", color: "var(--muted)" }}>
@@ -3998,27 +4236,27 @@ function App() {
                         onClick={handleSendProgressByEmail}
                         disabled={sendingBrevoEmail}
                       >
-                        {sendingBrevoEmail ? <RefreshCw size={13} className="spin-icon" /> : <MailCheck size={13} />}
+                        {sendingBrevoEmail ? <RefreshCw size={13} className="spin-icon" aria-hidden="true" /> : <MailCheck size={13} aria-hidden="true" />}
                         <span>Recevoir mon bilan par e-mail</span>
                       </button>
                       <button
                         type="button"
-                        className="secondary-button"
-                        style={{ padding: "8px 12px", fontSize: "12px", color: "#b91c1c", borderColor: "#fecaca" }}
+                        className="secondary-button profile-logout-btn"
+                        style={{ padding: "8px 12px", fontSize: "12px" }}
                         onClick={handleLogout}
                       >
-                        <LogOut size={13} />
+                        <LogOut size={13} aria-hidden="true" />
                         <span>Déconnexion</span>
                       </button>
                     </div>
                   </div>
                 ) : (
                   <div className="profile-guest-callout">
-                    <div style={{ display: "flex", alignItems: "center", gap: "8px", marginBottom: "6px" }}>
-                      <AlertCircle size={16} color="#2563eb" />
-                      <b style={{ fontSize: "13px", color: "#1e40af" }}>Ne perds jamais ta progression</b>
+                    <div className="profile-guest-title-row">
+                      <AlertCircle size={16} aria-hidden="true" />
+                      <b>Ne perds jamais ta progression</b>
                     </div>
-                    <p style={{ margin: "0 0 12px", fontSize: "12px", color: "#3b82f6", lineHeight: 1.5 }}>
+                    <p className="profile-guest-desc">
                       Connecte-toi avec <b>Google</b> ou par <b>e-mail</b> pour retrouver ton voyage et ton carnet spirituel sur n'importe quel ordinateur, smartphone ou tablette.
                     </p>
                     <button
@@ -4027,7 +4265,7 @@ function App() {
                       style={{ padding: "10px", fontSize: "13px" }}
                       onClick={() => setAuthModalOpen(true)}
                     >
-                      <LogIn size={15} />
+                      <LogIn size={15} aria-hidden="true" />
                       <span>Créer mon compte / Me connecter</span>
                     </button>
                   </div>
@@ -4089,9 +4327,12 @@ function App() {
                   <button
                     type="button"
                     className="secondary-button full"
-                    onClick={() => setHasSeenLanding(false)}
+                    onClick={() => {
+                      setForceShowLanding(true);
+                      setHasSeenLanding(false);
+                    }}
                   >
-                    <Sparkles size={15} />
+                    <Sparkles size={15} aria-hidden="true" />
                     <span>Revoir la Présentation & l'Accueil du Pèlerinage</span>
                   </button>
                 </div>
@@ -4208,25 +4449,29 @@ function App() {
           </section>
         )}
 
+        </main>
+
         <footer className="footer">
           <span>✦ Le Grand Pèlerinage de la Bible · Propriété de l'Église Évangélique Assemblée de la Grâce (Issia, Côte d'Ivoire)</span>
           <span>Basé sur la version Louis Segond 1910 · Un voyage vivant au cœur de la Parole.</span>
         </footer>
-      </main>
+      </div>
 
       {/* BOTTOM NAVIGATION BAR MOBILE (< 800px) */}
       <nav className="bottom-nav" aria-label="Navigation mobile">
         {navTabs.map(({ name, icon: Icon }) => (
           <button
             key={name}
+            type="button"
             className={`bottom-nav-item ${tab === name ? "active" : ""}`}
+            aria-current={tab === name ? "page" : undefined}
             onClick={() => {
               setTab(name);
               stopSpeech();
               setAudioPlaying(false);
             }}
           >
-            <Icon />
+            <Icon aria-hidden="true" />
             <span>{name}</span>
           </button>
         ))}
@@ -4235,7 +4480,7 @@ function App() {
       {/* MODAL DE RÉVISION LEITNER DU JARDIN DE LA PAROLE */}
       {leitnerModalOpen && (
         <div className="modal-overlay" onClick={() => setLeitnerModalOpen(false)}>
-          <div className="modal-card leitner-modal" role="dialog" aria-modal="true" aria-labelledby="leitner-modal-title" onClick={(e) => e.stopPropagation()}>
+          <div ref={leitnerModalRef} className="modal-card leitner-modal" role="dialog" aria-modal="true" aria-labelledby="leitner-modal-title" onClick={(e) => e.stopPropagation()}>
             <div className="modal-header">
               <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
                 <span className="leitner-modal-icon">🌱</span>
@@ -4354,7 +4599,7 @@ function App() {
       {/* MODAL DE HALTE BIENVEILLANTE AU PUITS DE JACOB (RESTAURATION DES LAMPES) */}
       {spiritualHaltModal && (
         <div className="modal-backdrop" onClick={() => { if (lampes > 0) setSpiritualHaltModal(false); }}>
-          <div className="modal-card spiritual-halt-card" role="dialog" aria-modal="true" aria-labelledby="halt-modal-title" onClick={(e) => e.stopPropagation()}>
+          <div ref={haltModalRef} className="modal-card spiritual-halt-card" role="dialog" aria-modal="true" aria-labelledby="halt-modal-title" onClick={(e) => e.stopPropagation()}>
             <div className="halt-icon-header">
               <span className="halt-icon">🪔</span>
               <span className="halt-sparkles">✦ ✧ ✦</span>
@@ -4506,7 +4751,7 @@ function App() {
       {/* MODAL BOUTIQUE DE GRÂCE (LAMPES & PERLES) */}
       {graceShopModalOpen && (
         <div className="modal-backdrop" onClick={() => setGraceShopModalOpen(false)}>
-          <div className="modal-card grace-shop-modal" role="dialog" aria-modal="true" aria-labelledby="grace-shop-title" onClick={(e) => e.stopPropagation()}>
+          <div ref={shopModalRef} className="modal-card grace-shop-modal" role="dialog" aria-modal="true" aria-labelledby="grace-shop-title" onClick={(e) => e.stopPropagation()}>
             <div className="modal-header">
               <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
                 <span style={{ fontSize: "24px" }}>🪔</span>
@@ -4706,16 +4951,14 @@ function App() {
       )}
 
       {swUpdateWaiting && (
-        <div className="toast" style={{ bottom: 72, background: "#073763", color: "#fff" }}>
+        <div className="toast sw-update-toast" role="status" aria-live="polite" aria-atomic="true">
           <span>✨ Une nouvelle version du Pèlerinage est prête.</span>
           <button
             type="button"
-            className="btn primary small"
-            style={{ marginLeft: 8 }}
+            className="primary-button sw-update-btn"
             onClick={() => {
               swUpdateWaiting.postMessage({ type: "SKIP_WAITING" });
               setSwUpdateWaiting(null);
-              window.location.reload();
             }}
           >
             Actualiser
@@ -4730,8 +4973,8 @@ function App() {
 
       {/* TOAST DE NOTIFICATION BIENVEILLANT */}
       {toast && (
-        <div className="toast">
-          <Sparkles size={18} />
+        <div className="toast" role="status" aria-live="polite" aria-atomic="true">
+          <Sparkles size={18} aria-hidden="true" />
           <span>{toast}</span>
         </div>
       )}
@@ -4751,4 +4994,8 @@ function Stat({ icon, label, value, tone }) {
   );
 }
 
-createRoot(document.getElementById("root")).render(<App />);
+createRoot(document.getElementById("root")).render(
+  <ErrorBoundary>
+    <App />
+  </ErrorBoundary>
+);

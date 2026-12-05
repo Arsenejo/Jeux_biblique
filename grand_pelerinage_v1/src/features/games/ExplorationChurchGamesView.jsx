@@ -383,6 +383,7 @@ export default function ExplorationChurchGamesView({
                 type="button"
                 className={`atlas-pin-btn ${solved ? "is-solved" : ""} ${isJustFound ? "is-active" : ""} ${isWrongClick ? "is-wrong" : ""}`}
                 style={{ left: `${loc.x}%`, top: `${loc.y}%` }}
+                aria-label={`${loc.nom}${solved ? " — lieu trouvé" : ""}`}
                 disabled={regionCompleted || Boolean(atlasFeedback?.ok) || solved}
                 onClick={() => handlePinClick(loc.id)}
               >
@@ -552,7 +553,14 @@ export default function ExplorationChurchGamesView({
                 💡 Indice (1re lettre)
               </button>
               {wgStartCell && (
-                <button type="button" className="btn secondary small" onClick={() => setWgStartCell(null)}>
+                <button
+                  type="button"
+                  className="btn secondary small"
+                  onClick={() => {
+                    setWgStartCell(null);
+                    setWgFeedback("");
+                  }}
+                >
                   Annuler la sélection
                 </button>
               )}
@@ -682,7 +690,7 @@ export default function ExplorationChurchGamesView({
                     <span style={{ fontSize: 18 }}>{t.emoji}</span>
                     <input
                       type="text"
-                      className="input"
+                      className="v2-text-input"
                       aria-label={`Nom de l'équipe ${i + 1}`}
                       value={teamNames[i]}
                       maxLength={26}
@@ -718,7 +726,7 @@ export default function ExplorationChurchGamesView({
               <div style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "center" }}>
                 <label style={{ fontSize: 13, fontWeight: 600 }}>
                   Manches :{" "}
-                  <select className="input" value={quizRounds} onChange={(e) => setQuizRounds(Number(e.target.value))} style={{ width: "auto", marginLeft: 4 }}>
+                  <select className="v2-select" value={quizRounds} onChange={(e) => setQuizRounds(Number(e.target.value))} style={{ width: "auto", marginLeft: 4 }}>
                     <option value={5}>5 questions</option>
                     <option value={8}>8 questions</option>
                     <option value={12}>12 questions</option>
@@ -727,7 +735,7 @@ export default function ExplorationChurchGamesView({
                 </label>
                 <label style={{ fontSize: 13, fontWeight: 600 }}>
                   Chrono :{" "}
-                  <select className="input" value={quizTimer} onChange={(e) => setQuizTimer(Number(e.target.value))} style={{ width: "auto", marginLeft: 4 }}>
+                  <select className="v2-select" value={quizTimer} onChange={(e) => setQuizTimer(Number(e.target.value))} style={{ width: "auto", marginLeft: 4 }}>
                     <option value={0}>Sans chrono</option>
                     <option value={15}>15 sec</option>
                     <option value={20}>20 sec</option>

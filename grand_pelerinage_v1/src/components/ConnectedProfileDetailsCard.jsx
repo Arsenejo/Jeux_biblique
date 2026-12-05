@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import { ShieldCheck, MailCheck, CheckCircle2, RefreshCw, Eye, EyeOff, Lock, Trash2, AlertTriangle } from "lucide-react";
 import {
   sendPelerinPasswordReset,
@@ -53,6 +53,10 @@ export default function ConnectedProfileDetailsCard({
   notify
 }) {
   const [form, setForm] = useState(() => sanitizeProfileDetails(profileDetails));
+
+  useEffect(() => {
+    setForm(sanitizeProfileDetails(profileDetails));
+  }, [profileDetails]);
   const [savedFeedback, setSavedFeedback] = useState("");
   const [verifyBusy, setVerifyBusy] = useState(false);
 
@@ -195,6 +199,7 @@ export default function ConnectedProfileDetailsCard({
                 key={av}
                 type="button"
                 className={`profile-avatar-choice ${form.avatar === av ? "active" : ""}`}
+                aria-label={`Choisir l'emblème ${av}`}
                 aria-pressed={form.avatar === av}
                 onClick={() => {
                   setForm((prev) => ({ ...prev, avatar: av }));
@@ -291,7 +296,7 @@ export default function ConnectedProfileDetailsCard({
         </label>
 
         {savedFeedback && (
-          <p style={{ color: "#15803d", fontSize: 13, fontWeight: 700, margin: "10px 0 0" }}>{savedFeedback}</p>
+          <p role="status" className="profile-feedback-success" style={{ fontSize: 13, margin: "10px 0 0" }}>{savedFeedback}</p>
         )}
 
         <div style={{ marginTop: 14 }}>
@@ -331,8 +336,8 @@ export default function ConnectedProfileDetailsCard({
           </p>
         )}
 
-        {pwdError && <p style={{ color: "#dc2626", fontSize: 13, fontWeight: 600, margin: "10px 0 0" }}>⚠️ {pwdError}</p>}
-        {pwdSuccess && <p style={{ color: "#15803d", fontSize: 13, fontWeight: 600, margin: "10px 0 0" }}>{pwdSuccess}</p>}
+        {pwdError && <p role="alert" className="profile-feedback-error" style={{ fontSize: 13, margin: "10px 0 0" }}>⚠️ {pwdError}</p>}
+        {pwdSuccess && <p role="status" className="profile-feedback-success" style={{ fontSize: 13, margin: "10px 0 0" }}>{pwdSuccess}</p>}
       </div>
 
       {/* 3. ZONE SENSIBLE : SUPPRESSION IRRÉVERSIBLE DU COMPTE ET DE TOUTES LES DONNÉES */}
@@ -390,9 +395,10 @@ export default function ConnectedProfileDetailsCard({
                     type="button"
                     className="secondary-button"
                     style={{ padding: "8px 12px", fontSize: 12 }}
+                    aria-label={showDeletePwd ? "Masquer le mot de passe" : "Afficher le mot de passe"}
                     onClick={() => setShowDeletePwd((s) => !s)}
                   >
-                    {showDeletePwd ? <EyeOff size={14} /> : <Eye size={14} />}
+                    {showDeletePwd ? <EyeOff size={14} aria-hidden="true" /> : <Eye size={14} aria-hidden="true" />}
                   </button>
                 </div>
               </label>

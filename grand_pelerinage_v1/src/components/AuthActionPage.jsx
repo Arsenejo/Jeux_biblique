@@ -109,7 +109,7 @@ export default function AuthActionPage({ onDone }) {
   };
 
   return (
-    <div className="admin-login-wrapper">
+    <main className="admin-login-wrapper">
       <div className="card admin-login-card" style={{ maxWidth: 460 }}>
         <div style={{ textAlign: "center", marginBottom: 18 }}>
           <span className="pill">✦ LE GRAND PÈLERINAGE DE LA BIBLE</span>
@@ -158,7 +158,7 @@ export default function AuthActionPage({ onDone }) {
               <input type="checkbox" checked={showPwd} onChange={(e) => setShowPwd(e.target.checked)} />
               <span>Afficher le mot de passe</span>
             </label>
-            {message && <div className="callout danger" style={{ fontSize: 13 }}>⚠️ {message}</div>}
+            {message && <div className="callout danger" role="alert" style={{ fontSize: 13 }}>⚠️ {message}</div>}
             <button type="submit" className="btn primary" disabled={busy}>
               {busy ? "Enregistrement…" : "🔐 Enregistrer mon nouveau mot de passe"}
             </button>
@@ -167,7 +167,7 @@ export default function AuthActionPage({ onDone }) {
 
         {status === "success" && (
           <div style={{ display: "grid", gap: 14 }}>
-            <div className="callout" style={{ fontSize: 13.5, borderColor: "#15803d", background: "#f0fdf4", color: "#14532d" }}>
+            <div className="callout auth-action-success-callout" role="status">
               {message}
             </div>
             <button
@@ -185,7 +185,7 @@ export default function AuthActionPage({ onDone }) {
 
         {status === "error" && (
           <div style={{ display: "grid", gap: 14 }}>
-            <div className="callout danger" style={{ fontSize: 13.5 }}>
+            <div className="callout danger" role="alert" style={{ fontSize: 13.5 }}>
               ⚠️ {message}
             </div>
             <button
@@ -201,7 +201,7 @@ export default function AuthActionPage({ onDone }) {
           </div>
         )}
       </div>
-    </div>
+    </main>
   );
 }
 

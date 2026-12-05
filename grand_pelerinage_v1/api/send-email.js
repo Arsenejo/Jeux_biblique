@@ -34,7 +34,11 @@ export default async function sendEmail(req, res) {
   }
 
   const contentLen = Number(req.headers?.["content-length"] || 0);
-  if (contentLen > MAX_BODY_BYTES) {
+  const actualBodyBytes = Buffer.byteLength(
+    typeof req.body === "string" ? req.body : JSON.stringify(req.body || {}),
+    "utf8"
+  );
+  if ((Number.isFinite(contentLen) && contentLen > MAX_BODY_BYTES) || actualBodyBytes > MAX_BODY_BYTES) {
     res.status(413).json({ success: false, error: "Charge utile trop volumineuse." });
     return;
   }

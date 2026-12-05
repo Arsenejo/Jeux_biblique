@@ -194,6 +194,8 @@ export default function AdminPortalApp({
   const [systemFlags, setSystemFlags] = useState(() => loadSystemFlags());
   const [appIdentity, setAppIdentity] = useState(() => loadAppIdentity());
   const [logoUploadBusy, setLogoUploadBusy] = useState(false);
+  const [cloudRefreshing, setCloudRefreshing] = useState(false);
+  const logoInputRef = useRef(null);
 
   const [gamesConfig, setGamesConfig] = useState(() => loadGamesAdminConfig());
   const [gameContentType, setGameContentType] = useState("whoami");
@@ -323,35 +325,40 @@ export default function AdminPortalApp({
   };
 
   const refreshCloudCollections = useCallback(async () => {
-    const [hydrated, pseudos, jeanLb, grps, team, logs, allPrayers, fullBoard] = await Promise.all([
-      hydrateAdminConfigsFromCloud(),
-      fetchRegisteredPseudos(),
-      fetchDefiJeanLeaderboard(),
-      fetchCloudGroupsOverview(),
-      fetchAdminTeamFromCloud(),
-      fetchAdminAuditLogsFromCloud(),
-      fetchAllPrayersForAdmin(),
-      fetchClassementFraternel({ includeHidden: true })
-    ]);
-    if (hydrated) {
-      setAnnouncements(hydrated.announcements || []);
-      setWeeklyCfg(hydrated.weeklySpiritualConfig);
-      setCampaigns(hydrated.campaigns || []);
-      setCmsItems(hydrated.customBibleContents || []);
-      setBlacklistInput((hydrated.blacklist || []).join(", "));
-      setSystemFlags(hydrated.systemFlags);
-      if (hydrated.appIdentity) setAppIdentity(hydrated.appIdentity);
-      if (hydrated.accountStatuses) setAccountStatuses(hydrated.accountStatuses);
-      setGamesConfig(hydrated.gamesConfig);
-      setBlessingsConfig(hydrated.blessingsConfig);
+    setCloudRefreshing(true);
+    try {
+      const [hydrated, pseudos, jeanLb, grps, team, logs, allPrayers, fullBoard] = await Promise.all([
+        hydrateAdminConfigsFromCloud(),
+        fetchRegisteredPseudos(),
+        fetchDefiJeanLeaderboard(),
+        fetchCloudGroupsOverview(),
+        fetchAdminTeamFromCloud(),
+        fetchAdminAuditLogsFromCloud(),
+        fetchAllPrayersForAdmin(),
+        fetchClassementFraternel({ includeHidden: true })
+      ]);
+      if (hydrated) {
+        setAnnouncements(hydrated.announcements || []);
+        setWeeklyCfg(hydrated.weeklySpiritualConfig);
+        setCampaigns(hydrated.campaigns || []);
+        setCmsItems(hydrated.customBibleContents || []);
+        setBlacklistInput((hydrated.blacklist || []).join(", "));
+        setSystemFlags(hydrated.systemFlags);
+        if (hydrated.appIdentity) setAppIdentity(hydrated.appIdentity);
+        if (hydrated.accountStatuses) setAccountStatuses(hydrated.accountStatuses);
+        setGamesConfig(hydrated.gamesConfig);
+        setBlessingsConfig(hydrated.blessingsConfig);
+      }
+      if (Array.isArray(allPrayers)) setLocalPrayers(allPrayers);
+      if (Array.isArray(fullBoard)) setLocalLeaderboard(fullBoard);
+      if (Array.isArray(pseudos)) setRegisteredPseudos(pseudos);
+      if (Array.isArray(jeanLb)) setDefiJeanBoard(jeanLb);
+      if (Array.isArray(grps)) setCloudGroups(grps);
+      if (Array.isArray(team)) setAdminTeam(team);
+      if (Array.isArray(logs)) setAuditLogs(logs);
+    } finally {
+      setCloudRefreshing(false);
     }
-    if (Array.isArray(allPrayers)) setLocalPrayers(allPrayers);
-    if (Array.isArray(fullBoard)) setLocalLeaderboard(fullBoard);
-    if (Array.isArray(pseudos)) setRegisteredPseudos(pseudos);
-    if (Array.isArray(jeanLb)) setDefiJeanBoard(jeanLb);
-    if (Array.isArray(grps)) setCloudGroups(grps);
-    if (Array.isArray(team)) setAdminTeam(team);
-    if (Array.isArray(logs)) setAuditLogs(logs);
   }, []);
 
   useEffect(() => {
@@ -459,7 +466,7 @@ export default function AdminPortalApp({
 
   if (!session) {
     return (
-      <div className="admin-login-wrapper">
+      <main className="admin-login-wrapper">
         <div className="card admin-login-card">
           <div style={{ textAlign: "center", marginBottom: 18 }}>
             <span className="pill">🛡️ ACCÈS RESTREINT · /admin</span>
@@ -496,7 +503,7 @@ export default function AdminPortalApp({
               )}
 
               {forgotNotice && (
-                <div className="callout" style={{ fontSize: 13, borderColor: "#15803d", background: "#f0fdf4", color: "#14532d" }}>
+                <div className="callout auth-action-success-callout" role="status" style={{ fontSize: 13 }}>
                   {forgotNotice}
                 </div>
               )}
@@ -619,7 +626,7 @@ export default function AdminPortalApp({
             </button>
           </div>
         </div>
-      </div>
+      </main>
     );
   }
 
@@ -630,6 +637,7 @@ export default function AdminPortalApp({
     <div className="admin-portal-shell">
       <header className="admin-topbar">
         <div>
+          <h1 className="sr-only">Portail d'Administration · Le Grand Pèlerinage</h1>
           <span className="pill">🛡️ {session.role.toUpperCase()}</span>
           <strong style={{ marginLeft: 8 }}>{session.email}</strong>
           <span className="muted" style={{ marginLeft: 8, fontSize: 12 }}>
@@ -637,8 +645,13 @@ export default function AdminPortalApp({
           </span>
         </div>
         <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-          <button type="button" className="btn secondary small" onClick={refreshCloudCollections}>
-            🔄 Actualiser
+          <button
+            type="button"
+            className="btn secondary small"
+            disabled={cloudRefreshing}
+            onClick={refreshCloudCollections}
+          >
+            {cloudRefreshing ? "⏳ Actualisation…" : "🔄 Actualiser"}
           </button>
           <button
             type="button"
@@ -1388,30 +1401,38 @@ export default function AdminPortalApp({
                   <div className="callout" style={{ display: "grid", gap: 8 }}>
                     <strong style={{ fontSize: 13 }}>🖼️ Logo officiel (affiché dans le menu, l'accueil et la fiche Église)</strong>
                     <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
-                      <label className="btn secondary small" style={{ cursor: "pointer" }}>
+                      <button
+                        type="button"
+                        className="btn secondary small"
+                        disabled={logoUploadBusy}
+                        onClick={() => logoInputRef.current?.click()}
+                      >
                         {logoUploadBusy ? "Compression…" : "📤 Importer un logo (PNG/JPG/WebP)"}
-                        <input
-                          type="file"
-                          accept="image/png,image/jpeg,image/webp"
-                          style={{ display: "none" }}
-                          disabled={logoUploadBusy}
-                          onChange={async (e) => {
-                            const file = e.target.files?.[0];
-                            e.target.value = "";
-                            if (!file) return;
-                            setLogoUploadBusy(true);
-                            try {
-                              const dataUrl = await compressLogoFileToDataUrl(file);
-                              setAppIdentity((prev) => ({ ...prev, logoUrl: dataUrl }));
-                              showMsg("🖼️ Logo importé et optimisé ! Clique sur Enregistrer pour publier.");
-                            } catch (err) {
-                              showMsg("⚠️ " + (err?.message || "Impossible d'importer ce logo."));
-                            } finally {
-                              setLogoUploadBusy(false);
-                            }
-                          }}
-                        />
-                      </label>
+                      </button>
+                      <input
+                        ref={logoInputRef}
+                        type="file"
+                        accept="image/png,image/jpeg,image/webp"
+                        className="sr-only"
+                        tabIndex={-1}
+                        aria-hidden="true"
+                        disabled={logoUploadBusy}
+                        onChange={async (e) => {
+                          const file = e.target.files?.[0];
+                          e.target.value = "";
+                          if (!file) return;
+                          setLogoUploadBusy(true);
+                          try {
+                            const dataUrl = await compressLogoFileToDataUrl(file);
+                            setAppIdentity((prev) => ({ ...prev, logoUrl: dataUrl }));
+                            showMsg("🖼️ Logo importé et optimisé ! Clique sur Enregistrer pour publier.");
+                          } catch (err) {
+                            showMsg("⚠️ " + (err?.message || "Impossible d'importer ce logo."));
+                          } finally {
+                            setLogoUploadBusy(false);
+                          }
+                        }}
+                      />
                       {appIdentity.logoUrl && (
                         <button
                           type="button"
@@ -1424,6 +1445,7 @@ export default function AdminPortalApp({
                     </div>
                     <input
                       className="v2-text-input"
+                      aria-label="URL HTTPS du logo officiel"
                       placeholder="Ou coller une URL HTTPS d'image logo (ex. https://.../logo.png)"
                       value={appIdentity.logoUrl?.startsWith("data:") ? "" : (appIdentity.logoUrl || "")}
                       onChange={(e) => setAppIdentity({ ...appIdentity, logoUrl: e.target.value })}
@@ -2149,7 +2171,14 @@ export default function AdminPortalApp({
                       <button
                         type="button"
                         className="btn secondary small"
-                        style={{ padding: "2px 6px", fontSize: 11 }}
+                        aria-label={`Supprimer le thème ${t.nom}`}
+                        style={{
+                          padding: "2px 7px",
+                          fontSize: 11,
+                          background: "rgba(15, 23, 42, 0.78)",
+                          color: "#ffffff",
+                          borderColor: "rgba(255, 255, 255, 0.4)"
+                        }}
                         onClick={async () => {
                           const res = await deleteAdminBlessingTheme(t.id);
                           if (!res.ok) { showMsg("⚠️ " + res.error); return; }

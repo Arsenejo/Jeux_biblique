@@ -72,15 +72,26 @@ test("Audit de Sécurité 2: Cloisonnement strict des règles Firestore et prote
 
   // 1. La collection /pelerins/{uid} ne doit JAMAIS autoriser la lecture publique
   assert.ok(!rules.includes("match /pelerins/{uid} {\n      allow read: if true;"), "Les profils privés /pelerins ne doivent pas être lisibles publiquement");
-  assert.ok(rules.includes("request.auth != null && request.auth.uid == uid"), "Lecture des pèlerins strictement restreinte au propriétaire");
+  assert.ok(
+    rules.includes("nonAnon() && request.auth.uid == uid") || rules.includes("request.auth != null && request.auth.uid == uid"),
+    "Lecture des pèlerins strictement restreinte au propriétaire authentifié"
+  );
 
   // 2. Le carnet spirituel privé doit être strictement hermétique
   assert.ok(rules.includes("match /carnet/{noteId}"), "Règle pour le carnet spirituel");
 
   // 3. La collection publique /classement_pelerins/{uid} interdit formellement les PII (email, téléphone, carnet)
   assert.ok(rules.includes("match /classement_pelerins/{uid}"), "Collection publique dédiée aux scores");
-  assert.ok(rules.includes("!('email' in request.resource.data)"), "Interdiction formelle de stocker l'email dans le classement public");
-  assert.ok(rules.includes("!('telephone' in request.resource.data)"), "Interdiction formelle du téléphone dans le classement public");
+  assert.ok(
+    rules.includes("!('email' in request.resource.data)") ||
+      (rules.includes("!('email' in data)") && rules.includes("noPii(request.resource.data)")),
+    "Interdiction formelle de stocker l'email dans le classement public"
+  );
+  assert.ok(
+    rules.includes("!('telephone' in request.resource.data)") ||
+      (rules.includes("!('telephone' in data)") && rules.includes("noPii(request.resource.data)")),
+    "Interdiction formelle du téléphone dans le classement public"
+  );
 });
 
 test("Audit de Sécurité 3: Neutralisation des attaques par injection HTML, phishing et XSS mail", async () => {
