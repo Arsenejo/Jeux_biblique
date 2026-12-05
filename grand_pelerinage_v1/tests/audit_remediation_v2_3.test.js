@@ -167,6 +167,9 @@ test("8. Frontend résilient : ErrorBoundary, non-verrouillage exercice (exercis
   assert.match(mainSrc, /disabled=\{isUsed \|\| exerciseWon\}/);
   assert.match(mainSrc, /disabled=\{exerciseWon\}/);
   assert.match(mainSrc, /<ErrorBoundary>/);
+  const idxAdminDecl = mainSrc.indexOf("const [isAdminRoute, setIsAdminRoute]");
+  const idxRouteSyncDep = mainSrc.indexOf("[tab, activeGameId, hasSeenLanding, forceShowLanding, user, isAdminRoute]");
+  assert.ok(idxAdminDecl > 0 && idxRouteSyncDep > idxAdminDecl, "isAdminRoute doit être déclaré avant le useEffect route-sync (anti-TDZ)");
 
   const authModal = readApp("src/components/AuthModal.jsx");
   assert.match(authModal, /mode === "register" && password !== confirmPassword/);

@@ -307,6 +307,11 @@ function App() {
     }
   });
 
+  // Portail /admin isolé (déclaré avant l'effet de synchronisation de route)
+  const [isAdminRoute, setIsAdminRoute] = useState(() =>
+    isRouteAdmin(typeof window !== "undefined" ? window.location.pathname : "/")
+  );
+
   useEffect(() => {
     try {
       localStorage.setItem("pelerinage_sidebar_collapsed_v1", sidebarCollapsed ? "true" : "false");
@@ -407,9 +412,6 @@ function App() {
   const doveTimeoutRef = useRef(null);
 
   // Version 2.0 : Mémorisation 4 étapes, Centre Notifications, Accessibilité, Communauté & Portail /admin isolé
-  const [isAdminRoute, setIsAdminRoute] = useState(() =>
-    isRouteAdmin(typeof window !== "undefined" ? window.location.pathname : "/")
-  );
   const [memorizationHubOpen, setMemorizationHubOpen] = useState(false);
   const [notifCenterOpen, setNotifCenterOpen] = useState(false);
   const [accessibilityPrefs, setAccessibilityPrefs] = useState(() => loadAccessibilityPrefs());
