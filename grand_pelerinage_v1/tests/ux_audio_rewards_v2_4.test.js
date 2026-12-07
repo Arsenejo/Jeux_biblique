@@ -19,6 +19,12 @@ import {
   buildExerciseSpeechText
 } from "../src/services/audioSpeech.js";
 
+import {
+  FULL_BIBLE_BOOKS,
+  TOTAL_BIBLE_CHAPTERS,
+  findBibleBookById
+} from "../src/services/fullBibleService.js";
+
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const appRoot = path.resolve(__dirname, "..");
@@ -27,8 +33,8 @@ function readApp(relPath) {
   return fs.readFileSync(path.join(appRoot, relPath), "utf8");
 }
 
-test("1. Récompenses & chronomètre : bonus rapidité au 1er essai, réduction sur erreurs multiples et temps écoulé sans blocage", () => {
-  const stage = { id: 11, ref: "Genèse 11:1-9", titre: "Tour de Babel", recompense: { xp: 40, perles: 2 } };
+test("1. Récompenses rééquilibrées & chronomètre : gains mesurés, 0 perle sur erreur/timeout, bonus rapidité", () => {
+  const stage = { id: 11, ref: "Genèse 11:1-9", titre: "Tour de Babel", difficulte: "intermediaire", recompense: { xp: 40, perles: 2 } };
 
   const fastPerfect = computeStageReward(stage, {
     wrongAttempts: 0,
@@ -36,9 +42,8 @@ test("1. Récompenses & chronomètre : bonus rapidité au 1er essai, réduction 
     timeLimit: 40,
     contemplativeMode: false
   });
-  assert.ok(fastPerfect.xp > 40, "Un 1er essai rapide doit offrir un bonus XP");
-  assert.equal(fastPerfect.speedBonusPearls, 1);
-  assert.equal(fastPerfect.pearls, 3);
+  assert.equal(fastPerfect.xp, 17, "12 XP base intermédiaire + 5 XP bonus rapidité");
+  assert.equal(fastPerfect.pearls, 1, "1 Perle max sur étape intermédiaire réussie du 1er coup");
 
   const afterTwoErrors = computeStageReward(stage, {
     wrongAttempts: 2,
@@ -46,9 +51,8 @@ test("1. Récompenses & chronomètre : bonus rapidité au 1er essai, réduction 
     timeLimit: 40,
     contemplativeMode: false
   });
-  assert.ok(afterTwoErrors.xp < 40 && afterTwoErrors.xp >= 10, "Les essais erronés réduisent l'XP sans descendre à 0");
-  assert.equal(afterTwoErrors.speedBonusXp, 0);
-  assert.equal(afterTwoErrors.pearls, 1);
+  assert.equal(afterTwoErrors.xp, 6);
+  assert.equal(afterTwoErrors.pearls, 0, "0 Perle en cas d'erreurs multiples");
 
   const timedOut = computeStageReward(stage, {
     wrongAttempts: 1,
@@ -57,11 +61,12 @@ test("1. Récompenses & chronomètre : bonus rapidité au 1er essai, réduction 
     contemplativeMode: false
   });
   assert.equal(timedOut.timedOut, true);
-  assert.ok(timedOut.xp < afterTwoErrors.xp, "Le temps écoulé réduit encore la récompense");
+  assert.equal(timedOut.pearls, 0);
+  assert.equal(timedOut.xp, 5);
 
   const revealed = computeStageReward(stage, { usedReveal: true });
   assert.equal(revealed.pearls, 0);
-  assert.equal(revealed.xp, 10);
+  assert.equal(revealed.xp, 4);
 
   const awarded = awardStageCompletion({ xp: 0, pearls: 5, completedStages: [] }, stage, Date.now(), "racines", {
     wrongAttempts: 0,
@@ -76,6 +81,7 @@ test("2. Dépense de Perles (aides bibliques) : vérifie solde suffisant et déd
   assert.equal(HELPER_COSTS.hint, 1);
   assert.equal(HELPER_COSTS.partial, 2);
   assert.equal(HELPER_COSTS.reveal, 4);
+  assert.equal(HELPER_COSTS.lamp, 8);
 
   const okHint = spendPearls({ pearls: 5 }, HELPER_COSTS.hint);
   assert.equal(okHint.ok, true);
@@ -84,6 +90,23 @@ test("2. Dépense de Perles (aides bibliques) : vérifie solde suffisant et déd
   const notEnough = spendPearls({ pearls: 2 }, HELPER_COSTS.reveal);
   assert.equal(notEnough.ok, false);
   assert.equal(notEnough.remainingPearls, 2);
+});
+
+test("5. Bible complète Louis Segond 1910 (66 livres · 1 189 chapitres) et endpoint TTS HD (/api/tts)", () => {
+  assert.equal(FULL_BIBLE_BOOKS.length, 66);
+  assert.equal(TOTAL_BIBLE_CHAPTERS, 1189);
+  assert.equal(findBibleBookById("gen").chapters, 50);
+  assert.equal(findBibleBookById("psa").chapters, 150);
+  assert.equal(findBibleBookById("apo").chapters, 22);
+
+  const ttsApi = readApp("api/tts.js");
+  assert.match(ttsApi, /audio\/mpeg/);
+  assert.match(ttsApi, /isAllowedOrigin/);
+  assert.match(ttsApi, /isBlockedUserAgent/);
+
+  const audioSrc = readApp("src/services/audioSpeech.js");
+  assert.match(audioSrc, /\/api\/tts\?q=/);
+  assert.match(audioSrc, /speechWatchdogTimer/);
 });
 
 test("3. Synthèse vocale & profil : priorité aux voix françaises naturelles, vitesse bornée et lecture question + propositions", () => {
@@ -135,3 +158,4 @@ test("4. UI/UX Zéro-scroll en jeu, correction débordement Ligue Céleste et r�
   assert.match(mainSrc, /handleUsePartialHelper/);
   assert.match(mainSrc, /handleRevealFullSolution/);
 });
+

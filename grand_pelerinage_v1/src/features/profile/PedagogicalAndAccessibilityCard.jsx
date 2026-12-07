@@ -128,7 +128,8 @@ export default function PedagogicalAndAccessibilityCard({
                 onChange={(e) => onUpdateAccessibility?.({ ...accessibilityPrefs, voiceURI: e.target.value })}
                 style={{ maxWidth: 260 }}
               >
-                <option value="">✨ Meilleure voix française automatique</option>
+                <option value="">✨ Voix française automatique (HD / Naturelle)</option>
+                <option value="cloud-fr-hd">🌐 Voix HD française en ligne (Linux, Brave, Mobile)</option>
                 {frenchVoices.map((v) => (
                   <option key={v.voiceURI} value={v.voiceURI}>
                     {v.name} ({v.lang})

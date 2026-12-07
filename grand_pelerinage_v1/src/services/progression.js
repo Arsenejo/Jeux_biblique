@@ -55,12 +55,12 @@ export const HELPER_COSTS = {
   hint: 1,    // Débloquer le Conseil Biblique
   partial: 2, // Placer 1 mot / éliminer 2 faux choix / relier 1 paire
   reveal: 4,  // Révéler la bonne réponse ou le bon ordre complet
-  lamp: 5     // Restaurer une lampe dans la Boutique de Grâce
+  lamp: 8     // Restaurer une lampe dans la Boutique de Grâce
 };
 
 /**
- * Calcule la récompense finale d'une étape selon la rapidité, la précision (essais)
- * et l'utilisation éventuelle d'une révélation complète.
+ * Calcule la récompense équilibrée d'une étape selon sa difficulté, la rapidité,
+ * la précision (essais multiples) et l'utilisation éventuelle d'une révélation complète.
  */
 export function computeStageReward(
   stage,
@@ -72,12 +72,18 @@ export function computeStageReward(
     usedReveal = false
   } = {}
 ) {
-  const baseXp = Math.max(15, Number(stage?.recompense?.xp) || 25);
-  const basePearls = Math.max(1, Number(stage?.recompense?.perles) || 2);
+  const diff = String(stage?.difficulte || "debutant").toLowerCase();
+  const baseXpByDiff = {
+    debutant: 10,
+    intermediaire: 12,
+    avance: 15,
+    expert: 18
+  };
+  const baseXp = baseXpByDiff[diff] || 12;
 
   if (usedReveal) {
     return {
-      xp: Math.max(8, Math.round(baseXp * 0.25)),
+      xp: 4,
       pearls: 0,
       speedBonusXp: 0,
       speedBonusPearls: 0,
@@ -88,27 +94,29 @@ export function computeStageReward(
   }
 
   const errors = Math.max(0, Number(wrongAttempts) || 0);
-  const accuracyFactor = Math.max(0.35, Number((1 - errors * 0.2).toFixed(2)));
+  const accuracyFactor =
+    errors === 0 ? 1 : errors === 1 ? 0.7 : errors === 2 ? 0.5 : 0.35;
   const isTimed = Boolean(timeLimit && !contemplativeMode && timeLeft !== null);
   const timedOut = Boolean(isTimed && timeLeft <= 0);
-  const timeFactor = timedOut ? 0.6 : 1;
+  const timeFactor = timedOut ? 0.5 : 1;
 
   let speedBonusXp = 0;
   let speedBonusPearls = 0;
   if (isTimed && !timedOut && errors === 0) {
     if (timeLeft >= timeLimit * 0.5) {
-      speedBonusXp = Math.max(5, Math.round(baseXp * 0.35));
-      speedBonusPearls = 1;
+      speedBonusXp = 5;
+      if (diff === "avance" || diff === "expert") {
+        speedBonusPearls = 1;
+      }
     } else if (timeLeft > 0) {
-      speedBonusXp = Math.max(3, Math.round(baseXp * 0.15));
+      speedBonusXp = 2;
     }
   }
 
-  const xp = Math.max(10, Math.round(baseXp * accuracyFactor * timeFactor) + speedBonusXp);
-  const reducedBasePearls = timedOut
-    ? Math.max(1, basePearls - 1)
-    : Math.max(1, basePearls - Math.min(Math.max(0, basePearls - 1), errors));
-  const pearls = Math.min(PEARLS_PER_VALIDATED_STAGE, reducedBasePearls + speedBonusPearls);
+  const xp = Math.max(5, Math.round(baseXp * accuracyFactor * timeFactor) + speedBonusXp);
+  // 1 Perle seulement si validé sans erreur et dans le temps imparti (+1 bonus sur Avancé/Expert rapide)
+  const basePearlsEarned = errors === 0 && !timedOut ? 1 : 0;
+  const pearls = Math.min(PEARLS_PER_VALIDATED_STAGE, basePearlsEarned + speedBonusPearls);
 
   return {
     xp,

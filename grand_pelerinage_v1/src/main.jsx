@@ -115,6 +115,12 @@ import {
   hydrateAdminConfigsFromCloud
 } from "./services/adminAnalytics";
 import { contributeCollectiveChallenge } from "./services/churchGroupCloud";
+import {
+  FULL_BIBLE_BOOKS,
+  TOTAL_BIBLE_CHAPTERS,
+  findBibleBookById,
+  fetchFullBibleChapter
+} from "./services/fullBibleService";
 import { firstOpenStage, isBonusPlayable, isEpochUnlocked, isStagePlayable } from "./services/pathProgress";
 import { validatePrayerContent } from "./services/moderation";
 import {
@@ -390,9 +396,12 @@ function App() {
   const [guestCounterTick, setGuestCounterTick] = useState(0);
   const [sendingBrevoEmail, setSendingBrevoEmail] = useState(false);
 
-  // Bible et Carnet
+  // Bible intégrale (66 livres · 1 189 chapitres Louis Segond 1910) et Carnet
   const [selectedBookId, setSelectedBookId] = useState("gen");
   const [selectedChapterKey, setSelectedChapterKey] = useState("gen-1");
+  const [selectedBibleChapterNum, setSelectedBibleChapterNum] = useState(1);
+  const [loadedBibleChapter, setLoadedBibleChapter] = useState(null);
+  const [bibleChapterLoading, setBibleChapterLoading] = useState(false);
   const [reflectionInput, setReflectionInput] = useState("");
   const [carnetNotes, setCarnetNotes] = useState([]);
   const [selectedThemeId, setSelectedThemeId] = useState("paix");
@@ -2180,9 +2189,12 @@ function App() {
   }, [frontierStage?.id, memorizationStats.dueCount, saved.lastActiveDay, streak, churchGroupState?.code, notifPrefs, user?.uid]);
 
   const handleV2GameReward = ({ gameId, xp: gainXp = 0, pearls: gainPearls = 0, stars: gainStars = 0, characterId }) => {
+    // Rééquilibrage V2.5 : récompenses mesurées et durables (5 à 18 XP, 0 à 1 Perle par partie)
+    const balancedXp = gainXp > 0 ? Math.min(18, Math.max(5, Math.round(Number(gainXp) * 0.5))) : 0;
+    const balancedPearls = gainPearls > 0 ? Math.min(1, Math.round(Number(gainPearls))) : 0;
     setSaved((prev) => {
       const count = Array.isArray(prev.completedStages) ? prev.completedStages.length : 0;
-      const capped = clampScore(count, (prev.xp || 0) + gainXp, (prev.pearls || 0) + gainPearls);
+      const capped = clampScore(count, (prev.xp || 0) + balancedXp, (prev.pearls || 0) + balancedPearls);
       const streakUp = updateDailyStreak(prev, Date.now());
       const prevGameStats = prev.gameStats && typeof prev.gameStats === "object" ? prev.gameStats : {};
       const prevChars = Array.isArray(prev.playedCharacters) ? prev.playedCharacters : [];
@@ -2205,9 +2217,11 @@ function App() {
   };
 
   const handleDailyChallengeCompleted = ({ dateKey, score, total, recompense }) => {
+    const dailyXp = Math.min(20, Math.max(10, Math.round((Number(recompense?.xp) || 20) * 0.5)));
+    const dailyPearls = score >= Math.max(1, total - 1) ? 2 : 1;
     setSaved((prev) => {
       const count = Array.isArray(prev.completedStages) ? prev.completedStages.length : 0;
-      const capped = clampScore(count, (prev.xp || 0) + (recompense?.xp || 40), (prev.pearls || 0) + (recompense?.perles || 3));
+      const capped = clampScore(count, (prev.xp || 0) + dailyXp, (prev.pearls || 0) + dailyPearls);
       const streakUp = updateDailyStreak(prev, Date.now());
       const prevDaily = prev.dailyChallengeHistory && typeof prev.dailyChallengeHistory === "object" ? prev.dailyChallengeHistory : {};
       return {
@@ -2228,7 +2242,7 @@ function App() {
       };
     });
     if (motionAllowed()) setConfettiActive(true);
-    notify(`☀️ Défi du Jour validé (${score}/${total}) ! +${recompense?.xp || 40} XP · +${recompense?.perles || 3} 💎`);
+    notify(`☀️ Défi du Jour validé (${score}/${total}) ! +${dailyXp} XP · +${dailyPearls} 💎`);
   };
 
   const handleUpdateMemorizationCard = (ref, updatedCard) => {
@@ -2267,7 +2281,44 @@ function App() {
     [notifInbox]
   );
 
-  const currentBibleChapter = ALL_BIBLE_CHAPTERS[selectedChapterKey] || ALL_BIBLE_CHAPTERS["gen-1"];
+  const activeBibleBook = useMemo(() => findBibleBookById(selectedBookId), [selectedBookId]);
+
+  useEffect(() => {
+    if (tab !== "Bible") return;
+    let active = true;
+    setBibleChapterLoading(true);
+    fetchFullBibleChapter(activeBibleBook.id, selectedBibleChapterNum, ALL_BIBLE_CHAPTERS)
+      .then((ch) => {
+        if (active) setLoadedBibleChapter(ch);
+      })
+      .finally(() => {
+        if (active) setBibleChapterLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [tab, activeBibleBook.id, selectedBibleChapterNum]);
+
+  const currentBibleChapter = useMemo(() => {
+    if (
+      loadedBibleChapter &&
+      loadedBibleChapter.bookId === activeBibleBook.id &&
+      Number(loadedBibleChapter.chapitre) === Number(selectedBibleChapterNum)
+    ) {
+      return loadedBibleChapter;
+    }
+    const localKey = `${activeBibleBook.id}-${selectedBibleChapterNum}`;
+    return (
+      ALL_BIBLE_CHAPTERS[localKey] ||
+      ALL_BIBLE_CHAPTERS[selectedChapterKey] || {
+        livre: activeBibleBook.nom,
+        bookId: activeBibleBook.id,
+        chapitre: selectedBibleChapterNum,
+        titre: `${activeBibleBook.nom} — Chapitre ${selectedBibleChapterNum}`,
+        versets: []
+      }
+    );
+  }, [loadedBibleChapter, activeBibleBook, selectedBibleChapterNum, selectedChapterKey]);
   const activeEpoch = BIBLE_EPOCHS.find((e) => e.id === selectedEpochId) || BIBLE_EPOCHS[0];
   const activeTheme = THEMATIC_VERSES.find((t) => t.themeId === selectedThemeId) || THEMATIC_VERSES[0];
 
@@ -3582,23 +3633,35 @@ function App() {
                   </div>
                 </div>
 
-                {currentStage.conseilRecherche && showStudyHint && (
+                {currentStage.conseilRecherche && showStudyHint && !exerciseWon && (
                   <div className="study-hint-card compact">
-                    <div className="study-hint-header">
-                      <BookOpen size={14} />
-                      <b>Orientation dans les Écritures (Louis Segond 1910)</b>
+                    <div className="study-hint-header" style={{ justifyContent: "space-between" }}>
+                      <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+                        <BookOpen size={14} aria-hidden="true" />
+                        <b>Orientation dans les Écritures (Louis Segond 1910)</b>
+                      </span>
+                      <button
+                        type="button"
+                        className="hint-close-mini"
+                        onClick={() => setShowStudyHint(false)}
+                        aria-label="Fermer le conseil biblique"
+                      >
+                        ✕
+                      </button>
                     </div>
                     <p>{currentStage.conseilRecherche}</p>
                   </div>
                 )}
 
-                <div className="exercise-question-box" role="region" aria-label="Question de l'atelier">
-                  <span className="exercise-question-label">{isBonusStage ? "Question · Défi Bonus" : `Question · Étape ${epochStageIdx}`}</span>
-                  <p className="exercise-question-text">{currentStage.consigne}</p>
-                </div>
+                {!exerciseWon && (
+                  <div className="exercise-question-box" role="region" aria-label="Question de l'atelier">
+                    <span className="exercise-question-label">{isBonusStage ? "Question · Défi Bonus" : `Question · Étape ${epochStageIdx}`}</span>
+                    <p className="exercise-question-text">{currentStage.consigne}</p>
+                  </div>
+                )}
 
-                {/* FORMAT 1 : ORDONNANCEMENT (GLISSER-DÉPOSER & TAP-TO-PLACE) */}
-                {currentStage.type === "order" && (
+                {/* FORMAT 1 : ORDONNANCEMENT (masqué après victoire pour afficher pleinement la méditation) */}
+                {!exerciseWon && currentStage.type === "order" && (
                   <>
                     <div className="drag-hint">
                       <span>✨</span>
@@ -3700,7 +3763,7 @@ function App() {
                 )}
 
                 {/* FORMAT 2 : QCM ILLUSTRE BIENVEILLANT (OPTIONS ALÉATOIRES + AUDIO INDIVIDUEL + 50/50) */}
-                {currentStage.type === "qcm" && (
+                {!exerciseWon && currentStage.type === "qcm" && (
                   <div className="qcm-grid">
                     {(shuffledQcmOptions.length > 0 ? shuffledQcmOptions : currentStage.options).map((opt, idx) => {
                       const isEliminated = eliminatedQcmIndices.includes(idx);
@@ -3741,7 +3804,7 @@ function App() {
                 )}
 
                 {/* FORMAT 3 : TEXTE A TROUS VIVANT (OPTIONS ALÉATOIRES) */}
-                {currentStage.type === "cloze" && (
+                {!exerciseWon && currentStage.type === "cloze" && (
                   <>
                     <div className="cloze-box">
                       « {currentStage.phraseAvant}
@@ -3773,7 +3836,7 @@ function App() {
                 )}
 
                 {/* FORMAT 4 : PAIRES BIBLIQUES */}
-                {currentStage.type === "pairs" && (
+                {!exerciseWon && currentStage.type === "pairs" && (
                   <div className="pairs-container">
                     <div className="pairs-header-status">
                       <span>🕊️ Relie chaque élément de gauche à sa correspondance à droite</span>
@@ -3835,7 +3898,7 @@ function App() {
                 )}
 
                 {/* FORMAT 5 : VRAI / FAUX CHRONO */}
-                {currentStage.type === "truefalse" && (
+                {!exerciseWon && currentStage.type === "truefalse" && (
                   <div className="tf-container">
                     <div className="tf-statement-card">
                       <span className="tf-badge">DÉFI VRAI OU FAUX</span>
@@ -3877,7 +3940,7 @@ function App() {
                 )}
 
                 {/* FORMAT 6 : QUI A DIT ? */}
-                {currentStage.type === "whosaid" && (
+                {!exerciseWon && currentStage.type === "whosaid" && (
                   <div className="whosaid-container">
                     <div className="whosaid-quote-card">
                       <span className="quote-ornament" aria-hidden="true">“</span>
@@ -3918,41 +3981,68 @@ function App() {
                   </div>
                 )}
 
-                {/* ENCART DE RETOUR PEDAGOGIQUE ET DISTINCTION ÉCRITURE / MÉDITATION */}
-                {exerciseFeedback && (
-                  <div
-                    className={`feedback ${exerciseWon ? "success" : "try-again"}`}
-                    role={exerciseWon ? "status" : "alert"}
-                    aria-live="polite"
-                  >
-                    <span className="feedback-icon" aria-hidden="true">{exerciseWon ? "✨" : "🌿"}</span>
-                    <div style={{ width: "100%" }}>
-                      <b>{exerciseFeedback}</b>
-                      {exerciseWon && (
-                        <>
-                          {currentStage.ref && (
-                            <div className="scripture-source-card">
-                              <div className="scripture-source-tag">
-                                <BookOpen size={12} aria-hidden="true" /> {currentStage.ref} · Texte Biblique (Louis Segond 1910)
-                              </div>
-                              <p style={{ margin: 0, fontStyle: "italic", fontSize: "14px", lineHeight: "1.6" }}>
-                                « {currentStage.motsCorrects ? currentStage.motsCorrects.join(" ") : (currentStage.quote || (currentStage.phraseAvant ? `${currentStage.phraseAvant}${currentStage.motCorrect}${currentStage.phraseApres}` : currentStage.titre))} »
-                              </p>
-                            </div>
+                {/* ENCART DE RETOUR PEDAGOGIQUE ET PANNEAU DE VICTOIRE COMPLET SANS COUPURE */}
+                {exerciseFeedback && (() => {
+                  const fullScriptureText = currentStage.motsCorrects
+                    ? currentStage.motsCorrects.join(" ")
+                    : currentStage.quote ||
+                      (currentStage.phraseAvant
+                        ? `${String(currentStage.phraseAvant).trimEnd()} ${currentStage.motCorrect} ${String(currentStage.phraseApres || "").trimStart()}`.replace(/\s+([.,;:!?])/g, "$1")
+                        : currentStage.titre);
+                  return (
+                    <div
+                      className={`feedback ${exerciseWon ? "success exercise-victory-panel" : "try-again"}`}
+                      role={exerciseWon ? "status" : "alert"}
+                      aria-live="polite"
+                    >
+                      <span className="feedback-icon" aria-hidden="true">{exerciseWon ? "✨" : "🌿"}</span>
+                      <div style={{ width: "100%" }}>
+                        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                          <b>{exerciseFeedback}</b>
+                          {exerciseWon && (
+                            <button
+                              type="button"
+                              className="exercise-audio-btn"
+                              onClick={() => {
+                                playSpeech(
+                                  `${fullScriptureText}. ${currentStage.explication || ""}`,
+                                  null,
+                                  null,
+                                  { force: true }
+                                );
+                              }}
+                            >
+                              <Volume2 size={13} aria-hidden="true" />
+                              <span>Écouter</span>
+                            </button>
                           )}
-                          {currentStage.explication && (
-                            <div className="meditation-note-card">
-                              <div className="meditation-tag">
-                                <Sparkles size={12} aria-hidden="true" /> Éclairage spirituel & Méditation
+                        </div>
+                        {exerciseWon && (
+                          <>
+                            {currentStage.ref && (
+                              <div className="scripture-source-card">
+                                <div className="scripture-source-tag">
+                                  <BookOpen size={12} aria-hidden="true" /> {currentStage.ref} · Texte Biblique (Louis Segond 1910)
+                                </div>
+                                <p style={{ margin: 0, fontStyle: "italic", fontSize: "14px", lineHeight: "1.55" }}>
+                                  « {fullScriptureText} »
+                                </p>
                               </div>
-                              <p style={{ margin: 0 }}>{currentStage.explication}</p>
-                            </div>
-                          )}
-                        </>
-                      )}
+                            )}
+                            {currentStage.explication && (
+                              <div className="meditation-note-card">
+                                <div className="meditation-tag">
+                                  <Sparkles size={12} aria-hidden="true" /> Éclairage spirituel &amp; Méditation
+                                </div>
+                                <p style={{ margin: 0 }}>{currentStage.explication}</p>
+                              </div>
+                            )}
+                          </>
+                        )}
+                      </div>
                     </div>
-                  </div>
-                )}
+                  );
+                })()}
 
                 <div className="exercise-buttons">
                   {exerciseWon || exerciseFeedback ? (
@@ -4022,8 +4112,8 @@ function App() {
             <div className="page-intro with-action">
               <div>
                 <span className="eyebrow"><BookOpen size={14} /> LA PAROLE EN TOUT TEMPS</span>
-                <h1>Passages & Chapitres d'Étude</h1>
-                <p>{Object.keys(ALL_BIBLE_CHAPTERS).length} passages clés choisis de la Louis Segond 1910 (avec introductions et parcours thématiques).</p>
+                <h1>La Sainte Bible Complète (Louis Segond 1910)</h1>
+                <p>Tous les <strong>{FULL_BIBLE_BOOKS.length} livres</strong> et <strong>{TOTAL_BIBLE_CHAPTERS} chapitres</strong> intégraux de la Genèse à l'Apocalypse, avec lecture audio et carnet spirituel.</p>
               </div>
               <button
                 type="button"
@@ -4039,89 +4129,127 @@ function App() {
             <div className="bible-layout">
               <div className="bible-reader">
                 <div className="reader-top">
-                  {(() => {
-                    const rawPrefix = selectedChapterKey.split("-")[0];
-                    const activePrefix = rawPrefix === "1jn" ? "1je" : rawPrefix;
-                    const resolvedBookId = BOOK_CHAPTERS_MAP[activePrefix] ? activePrefix : (BOOK_CHAPTERS_MAP[selectedBookId] ? selectedBookId : "gen");
-                    const availableBooks = BIBLE_BOOKS.filter((b) => Boolean(BOOK_CHAPTERS_MAP[b.id]));
-                    const availableChapterKeys = BOOK_CHAPTERS_MAP[resolvedBookId] || ["gen-1"];
+                  <select
+                    value={activeBibleBook.id}
+                    onChange={(e) => {
+                      const nextBook = findBibleBookById(e.target.value);
+                      setSelectedBookId(nextBook.id);
+                      setSelectedBibleChapterNum(1);
+                      setSelectedChapterKey(`${nextBook.id}-1`);
+                      setBibleChaptersReadCount((c) => c + 1);
+                      contributeCollectiveChallenge("col-read-jean", 1);
+                      stopSpeech();
+                      setAudioPlaying(false);
+                    }}
+                    aria-label="Livre biblique (66 livres)"
+                  >
+                    <optgroup label="Ancien Testament (39 livres)">
+                      {FULL_BIBLE_BOOKS.filter((b) => b.testament === "AT").map((b) => (
+                        <option key={b.id} value={b.id}>
+                          {b.nom} ({b.chapters} ch.)
+                        </option>
+                      ))}
+                    </optgroup>
+                    <optgroup label="Nouveau Testament (27 livres)">
+                      {FULL_BIBLE_BOOKS.filter((b) => b.testament === "NT").map((b) => (
+                        <option key={b.id} value={b.id}>
+                          {b.nom} ({b.chapters} ch.)
+                        </option>
+                      ))}
+                    </optgroup>
+                  </select>
 
-                    return (
-                      <>
-                        <select
-                          value={resolvedBookId}
-                          onChange={(e) => {
-                            const book = e.target.value;
-                            setSelectedBookId(book);
-                            const chList = BOOK_CHAPTERS_MAP[book] || ["gen-1"];
-                            setSelectedChapterKey(chList[0]);
-                            setBibleChaptersReadCount((c) => c + 1);
-                            contributeCollectiveChallenge("col-read-jean", 1);
-                            stopSpeech();
-                            setAudioPlaying(false);
-                          }}
-                          aria-label="Livre biblique"
-                        >
-                          {availableBooks.map((b) => (
-                            <option key={b.id} value={b.id}>
-                              {b.nom} ({b.testament})
-                            </option>
-                          ))}
-                        </select>
-
-                        <select
-                          value={selectedChapterKey}
-                          onChange={(e) => {
-                            setSelectedChapterKey(e.target.value);
-                            setBibleChaptersReadCount((c) => c + 1);
-                            contributeCollectiveChallenge("col-read-jean", 1);
-                            stopSpeech();
-                            setAudioPlaying(false);
-                          }}
-                          aria-label="Chapitre biblique"
-                        >
-                          {availableChapterKeys.map((chKey) => {
-                            const chData = ALL_BIBLE_CHAPTERS[chKey];
-                            if (!chData) return null;
-                            return (
-                              <option key={chKey} value={chKey}>
-                                Chapitre {chData.chapitre} · {chData.titre}
-                              </option>
-                            );
-                          })}
-                        </select>
-                      </>
-                    );
-                  })()}
+                  <select
+                    value={selectedBibleChapterNum}
+                    onChange={(e) => {
+                      const num = Number(e.target.value) || 1;
+                      setSelectedBibleChapterNum(num);
+                      setSelectedChapterKey(`${activeBibleBook.id}-${num}`);
+                      setBibleChaptersReadCount((c) => c + 1);
+                      contributeCollectiveChallenge("col-read-jean", 1);
+                      stopSpeech();
+                      setAudioPlaying(false);
+                    }}
+                    aria-label="Chapitre biblique"
+                  >
+                    {Array.from({ length: activeBibleBook.chapters }, (_, i) => i + 1).map((num) => (
+                      <option key={num} value={num}>
+                        Chapitre {num} / {activeBibleBook.chapters}
+                      </option>
+                    ))}
+                  </select>
 
                   {/* BOUTON D'ÉCOUTE AUDIO */}
                   <button
+                    type="button"
                     className={`icon-button ${audioPlaying ? "active-audio" : ""}`}
+                    disabled={bibleChapterLoading || !(currentBibleChapter.versets || []).length}
                     onClick={() => {
-                      const textToRead = `${currentBibleChapter.livre}, chapitre ${currentBibleChapter.chapitre}. ${currentBibleChapter.versets.map((v) => v.texte).join(" ")}`;
+                      const textToRead = `${currentBibleChapter.livre}, chapitre ${currentBibleChapter.chapitre}. ${(currentBibleChapter.versets || []).map((v) => v.texte).join(" ")}`;
                       handleToggleAudio(textToRead);
                     }}
-                    aria-label="Écouter la lecture audio"
-                    title={audioPlaying ? "Arrêter l'écoute" : "Écouter la Parole"}
+                    aria-label="Écouter la lecture audio du chapitre"
+                    title={audioPlaying ? "Arrêter l'écoute" : "Écouter ce chapitre à haute voix"}
                   >
-                    {audioPlaying ? <VolumeX size={19} /> : <Volume2 size={19} />}
+                    {audioPlaying ? <VolumeX size={19} aria-hidden="true" /> : <Volume2 size={19} aria-hidden="true" />}
                   </button>
                 </div>
 
                 <div className="reader-text">
                   <div className="scripture-source-tag" style={{ marginBottom: "10px" }}>
-                    <BookOpen size={13} /> ÉCRITURE SAINTE · VERSION OFFICIELLE LOUIS SEGOND 1910
+                    <BookOpen size={13} aria-hidden="true" /> ÉCRITURE SAINTE · VERSION OFFICIELLE LOUIS SEGOND 1910
                   </div>
                   <h2>{currentBibleChapter.titre}</h2>
-                  {currentBibleChapter.versets.map((v) => (
-                    <p key={v.num}>
-                      <sup>{v.num}</sup>
-                      {v.cle ? <mark>{v.texte}</mark> : v.texte}
+                  {bibleChapterLoading ? (
+                    <p className="muted" role="status" style={{ padding: "18px 0" }}>
+                      ⏳ Chargement intégral de {activeBibleBook.nom} {selectedBibleChapterNum} (Louis Segond 1910)…
                     </p>
-                  ))}
+                  ) : currentBibleChapter.offlineUnavailable ? (
+                    <div className="callout" style={{ margin: "12px 0" }}>
+                      📶 Ce chapitre nécessite une connexion Internet lors de sa première ouverture (il sera ensuite mis en cache hors-ligne).
+                    </div>
+                  ) : (
+                    (currentBibleChapter.versets || []).map((v) => (
+                      <p key={v.num}>
+                        <sup>{v.num}</sup>
+                        {v.cle ? <mark>{v.texte}</mark> : v.texte}
+                      </p>
+                    ))
+                  )}
                   <small>
-                    {currentBibleChapter.livre} {currentBibleChapter.chapitre} · Texte authentique Louis Segond 1910 (Libre de droits & vérifié)
+                    {currentBibleChapter.livre} {currentBibleChapter.chapitre} ({(currentBibleChapter.versets || []).length} versets) · Texte authentique Louis Segond 1910
                   </small>
+                </div>
+
+                <div className="bible-chapter-nav">
+                  <button
+                    type="button"
+                    className="secondary-button"
+                    disabled={selectedBibleChapterNum <= 1}
+                    onClick={() => {
+                      const prevNum = Math.max(1, selectedBibleChapterNum - 1);
+                      setSelectedBibleChapterNum(prevNum);
+                      setSelectedChapterKey(`${activeBibleBook.id}-${prevNum}`);
+                      stopSpeech();
+                      setAudioPlaying(false);
+                    }}
+                  >
+                    ← Chapitre précédent
+                  </button>
+                  <button
+                    type="button"
+                    className="secondary-button"
+                    disabled={selectedBibleChapterNum >= activeBibleBook.chapters}
+                    onClick={() => {
+                      const nextNum = Math.min(activeBibleBook.chapters, selectedBibleChapterNum + 1);
+                      setSelectedBibleChapterNum(nextNum);
+                      setSelectedChapterKey(`${activeBibleBook.id}-${nextNum}`);
+                      stopSpeech();
+                      setAudioPlaying(false);
+                    }}
+                  >
+                    Chapitre suivant →
+                  </button>
                 </div>
 
                 <div className="reader-actions">
@@ -5141,7 +5269,7 @@ function App() {
                   • <strong>{HELPER_COSTS.hint} 💎</strong> : Débloquer le <em>Conseil biblique</em> dans une étape<br />
                   • <strong>{HELPER_COSTS.partial} 💎</strong> : <em>Coup de pouce</em> (placer 1 mot au bon endroit, écarter 2 faux choix ou relier 1 paire)<br />
                   • <strong>{HELPER_COSTS.reveal} 💎</strong> : Révéler la <em>bonne réponse complète</em> (ou le bon ordre)<br />
-                  • <strong>15 💎</strong> : Rallumer une lampe de foi ci-dessous
+                  • <strong>{HELPER_COSTS.lamp} 💎</strong> : Rallumer une lampe de foi ci-dessous
                 </div>
               </div>
 
@@ -5155,17 +5283,17 @@ function App() {
                   <button
                     type="button"
                     className="primary-button shop-buy-btn"
-                    disabled={pearls < 15 || lampes >= 5}
+                    disabled={pearls < HELPER_COSTS.lamp || lampes >= 5}
                     onClick={() => {
-                      if (pearls < 15 || lampes >= 5) return;
-                      setSaved((prev) => ({ ...prev, pearls: (prev.pearls || 0) - 15 }));
+                      if (pearls < HELPER_COSTS.lamp || lampes >= 5) return;
+                      setSaved((prev) => ({ ...prev, pearls: (prev.pearls || 0) - HELPER_COSTS.lamp }));
                       setLampes((prev) => Math.min(5, prev + 1));
                       playLampRestoreSound();
                       triggerHaptic([20, 50, 20]);
                       notify("Gloire à Dieu ! Une lampe de foi a été rallumée 🪔✨");
                     }}
                   >
-                    {lampes >= 5 ? "Plein (5/5)" : "15 Perles"}
+                    {lampes >= 5 ? "Plein (5/5)" : `${HELPER_COSTS.lamp} Perles`}
                   </button>
                 </div>
 

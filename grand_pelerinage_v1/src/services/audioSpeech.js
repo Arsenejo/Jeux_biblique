@@ -186,12 +186,77 @@ export function buildExerciseSpeechText(stage, { qcmOptions = [], clozeOptions =
   return parts.join(" ");
 }
 
+let activeHtmlAudio = null;
+let speechWatchdogTimer = null;
+
+function stopHtmlAudio() {
+  if (speechWatchdogTimer) {
+    clearTimeout(speechWatchdogTimer);
+    speechWatchdogTimer = null;
+  }
+  if (activeHtmlAudio) {
+    try {
+      activeHtmlAudio.onended = null;
+      activeHtmlAudio.onerror = null;
+      activeHtmlAudio.onplay = null;
+      activeHtmlAudio.pause();
+      activeHtmlAudio.src = "";
+    } catch {}
+    activeHtmlAudio = null;
+  }
+}
+
+function playCloudTtsChunks(chunks, rate, onStart, onEnd) {
+  if (typeof window === "undefined" || typeof Audio === "undefined") {
+    if (onEnd) onEnd();
+    return false;
+  }
+  let startedNotified = false;
+  const playIdx = (idx) => {
+    if (speechCancelled || idx >= chunks.length) {
+      stopHtmlAudio();
+      if (onEnd) onEnd();
+      return;
+    }
+    const audio = new Audio(`/api/tts?q=${encodeURIComponent(chunks[idx])}`);
+    activeHtmlAudio = audio;
+    audio.playbackRate = rate;
+    audio.onplay = () => {
+      if (!startedNotified && onStart) {
+        startedNotified = true;
+        onStart();
+      }
+    };
+    audio.onended = () => {
+      if (!speechCancelled && idx + 1 < chunks.length) {
+        playIdx(idx + 1);
+      } else {
+        stopHtmlAudio();
+        if (onEnd) onEnd();
+      }
+    };
+    audio.onerror = () => {
+      stopHtmlAudio();
+      if (onEnd) onEnd();
+    };
+    const p = audio.play();
+    if (p && typeof p.catch === "function") {
+      p.catch(() => {
+        stopHtmlAudio();
+        if (onEnd) onEnd();
+      });
+    }
+  };
+  playIdx(0);
+  return true;
+}
+
 export function playSpeech(text, onStart, onEnd, options = {}) {
   const forceAllow = Boolean(options?.force);
   if (!forceAllow && !isSoundEnabled()) {
     return false;
   }
-  if (typeof window === "undefined" || !("speechSynthesis" in window) || typeof SpeechSynthesisUtterance === "undefined") {
+  if (typeof window === "undefined") {
     return false;
   }
 
@@ -200,18 +265,41 @@ export function playSpeech(text, onStart, onEnd, options = {}) {
       clearTimeout(pendingSpeechTimer);
       pendingSpeechTimer = null;
     }
+    stopHtmlAudio();
     speechCancelled = false;
-    window.speechSynthesis.cancel();
-    if (window.speechSynthesis.paused) {
-      window.speechSynthesis.resume();
+    if ("speechSynthesis" in window) {
+      try {
+        window.speechSynthesis.cancel();
+        if (window.speechSynthesis.paused) window.speechSynthesis.resume();
+      } catch {}
     }
 
     const cleanText = sanitizeTextForSpeech(text);
     if (!cleanText) return false;
 
     const chunks = splitIntoSpeechChunks(cleanText, 175);
-    const frVoice = resolveFrenchVoice(options?.voiceURI || "");
+    const prefs = loadAccessibilityPrefs();
+    const chosenVoiceURI = options?.voiceURI || prefs.voiceURI || "";
     const rate = getEffectiveVoiceRate(options?.rate);
+    const frVoice = chosenVoiceURI === "cloud-fr-hd" ? null : resolveFrenchVoice(chosenVoiceURI);
+    const frVoiceScore = frVoice ? scoreFrenchVoice(frVoice) : -1;
+    const isOnline = typeof navigator === "undefined" ? true : navigator.onLine !== false;
+    const hasNativeTts = "speechSynthesis" in window && typeof SpeechSynthesisUtterance !== "undefined";
+
+    // Priorité à la Voix HD en ligne (/api/tts) si demandée OU si aucune voix française naturelle locale n'est présente (ex. Linux / Brave)
+    const shouldUseCloudFirst =
+      isOnline &&
+      (chosenVoiceURI === "cloud-fr-hd" ||
+        !hasNativeTts ||
+        (!chosenVoiceURI && frVoiceScore < 55));
+
+    if (shouldUseCloudFirst) {
+      return playCloudTtsChunks(chunks, rate, onStart, onEnd);
+    }
+
+    if (!hasNativeTts) {
+      return false;
+    }
 
     const speakChunk = (idx) => {
       if (speechCancelled || idx >= chunks.length) {
@@ -229,8 +317,20 @@ export function playSpeech(text, onStart, onEnd, options = {}) {
       utterance.pitch = 1.0;
       utterance.volume = 1.0;
 
-      if (idx === 0 && onStart) utterance.onstart = onStart;
+      let chunkStarted = false;
+      utterance.onstart = () => {
+        chunkStarted = true;
+        if (speechWatchdogTimer) {
+          clearTimeout(speechWatchdogTimer);
+          speechWatchdogTimer = null;
+        }
+        if (idx === 0 && onStart) onStart();
+      };
       utterance.onend = () => {
+        if (speechWatchdogTimer) {
+          clearTimeout(speechWatchdogTimer);
+          speechWatchdogTimer = null;
+        }
         if (!speechCancelled && idx + 1 < chunks.length) {
           speakChunk(idx + 1);
         } else if (onEnd) {
@@ -238,13 +338,34 @@ export function playSpeech(text, onStart, onEnd, options = {}) {
         }
       };
       utterance.onerror = (ev) => {
+        if (speechWatchdogTimer) {
+          clearTimeout(speechWatchdogTimer);
+          speechWatchdogTimer = null;
+        }
         if (ev?.error === "interrupted" || ev?.error === "canceled") return;
+        if (idx === 0 && !chunkStarted && isOnline) {
+          playCloudTtsChunks(chunks, rate, onStart, onEnd);
+          return;
+        }
         if (onEnd) onEnd();
       };
+
+      // Watchdog anti-silence (Chrome/Brave/Linux) : si la voix locale ne démarre pas sous 1.1s, bascule sur /api/tts HD
+      if (idx === 0 && isOnline) {
+        speechWatchdogTimer = setTimeout(() => {
+          speechWatchdogTimer = null;
+          if (!speechCancelled && !chunkStarted) {
+            try {
+              window.speechSynthesis.cancel();
+            } catch {}
+            playCloudTtsChunks(chunks, rate, onStart, onEnd);
+          }
+        }, 1100);
+      }
+
       window.speechSynthesis.speak(utterance);
     };
 
-    // Micro-délai anti-bug Chrome/Safari après cancel() pour garantir le démarrage fiable
     pendingSpeechTimer = setTimeout(() => {
       pendingSpeechTimer = null;
       if (!speechCancelled) {
@@ -265,6 +386,7 @@ export function stopSpeech() {
     clearTimeout(pendingSpeechTimer);
     pendingSpeechTimer = null;
   }
+  stopHtmlAudio();
   if (typeof window !== "undefined" && "speechSynthesis" in window) {
     try {
       window.speechSynthesis.cancel();
