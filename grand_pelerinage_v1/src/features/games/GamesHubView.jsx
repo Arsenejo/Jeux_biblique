@@ -40,6 +40,11 @@ import {
   getDynamicListenPool
 } from "../../services/gamesEngine.js";
 import { speakFrench, stopSpeech, playSfx } from "../../services/audioSpeech.js";
+import {
+  isGameUnlockedByStars,
+  getNextLockedGame,
+  formatCheckpointLabel
+} from "../../services/gameProgression.js";
 import ErrorBoundary from "../../components/ErrorBoundary.jsx";
 import { loadGamesAdminConfig } from "../../services/adminAnalytics.js";
 import {
@@ -82,6 +87,11 @@ export default function GamesHubView({
   pedagogicalProfile = "explorateur",
   dailyChallengeHistory = {},
   gameStats = {},
+  gameCheckpoints = {},
+  totalStars = 0,
+  totalPearls = 0,
+  totalXp = 0,
+  onSaveGameCheckpoint = null,
   onReward,
   onDailyCompleted,
   onAnchorVerse,
@@ -107,7 +117,14 @@ export default function GamesHubView({
   const dailyDoneToday = Boolean(dailyChallengeHistory?.[todayKey]);
   const gamesAdminCfg = useMemo(() => gamesAdminConfig || loadGamesAdminConfig(), [gamesAdminConfig]);
 
-  // Synchronise le jeu actif depuis l'URL (#jeux/<id>) uniquement après résolution Auth (anti-contournement invité)
+  // Arrêt automatique du lecteur audio dès qu'on quitte un jeu ou change de jeu
+  useEffect(() => {
+    stopSpeech();
+    setGameAudioPlaying(false);
+    return () => stopSpeech();
+  }, [activeGame]);
+
+  // Synchronise le jeu actif depuis l'URL (#jeux/<id>) uniquement après résolution Auth et vérification des étoiles
   useEffect(() => {
     if (!authResolved) return;
     if (!initialGameId || initialGameId === "hub") {
@@ -117,13 +134,14 @@ export default function GamesHubView({
     if (initialGameId === activeGame) return;
     const enabled = gamesAdminCfg?.enabledGames?.[initialGameId] !== false;
     const guestAllowed = canGuestPlayMiniGame(initialGameId, isGuest, guestPolicy).allowed;
-    if (enabled && guestAllowed) {
+    const starGate = isGameUnlockedByStars(initialGameId, totalStars);
+    if (enabled && guestAllowed && starGate.unlocked) {
       setActiveGame(initialGameId);
     } else {
       setActiveGame("hub");
       onActiveGameChange?.("hub");
     }
-  }, [authResolved, initialGameId, isGuest, guestPolicy, gamesAdminCfg]);
+  }, [authResolved, initialGameId, isGuest, guestPolicy, gamesAdminCfg, totalStars]);
   const awardWithMultiplier = (payload) => {
     const mult = Number(gamesAdminCfg?.xpMultiplier) || 1;
     onReward?.({ ...payload, xp: Math.round((Number(payload?.xp) || 0) * mult) });
@@ -143,6 +161,13 @@ export default function GamesHubView({
   };
 
   const handleLaunchGame = (gameId) => {
+    const starGate = isGameUnlockedByStars(gameId, totalStars);
+    if (!starGate.unlocked) {
+      onToast?.(
+        `🔒 Ce jeu se débloque à ${starGate.requiredStars} ⭐ (il te manque ${starGate.missingStars} ⭐). Gagne des étoiles dans les jeux ouverts ou de manière surprise sur le Parcours !`
+      );
+      return;
+    }
     const check = canGuestPlayMiniGame(gameId, isGuest, guestPolicy);
     if (!check.allowed) {
       onRequireAuth?.(check);
@@ -153,6 +178,8 @@ export default function GamesHubView({
       setGuestDailyCount(next.count);
       onGuestCounterChanged?.();
     }
+    stopSpeech();
+    setGameAudioPlaying(false);
     setActiveGame(gameId);
     onActiveGameChange?.(gameId);
     if (gameId === "chrono") selectChronoLevel(chronoLevelIdx);
@@ -164,9 +191,9 @@ export default function GamesHubView({
   const pairsPool = useMemo(() => getDynamicWordPairsPool(), []);
   const listenPool = useMemo(() => getDynamicListenPool(), []);
 
-  // 1. Verset Mystère state
-  const [mvIndex, setMvIndex] = useState(0);
-  const [mvMode, setMvMode] = useState("missing_words");
+  // 1. Verset Mystère state (repris depuis le checkpoint persistant)
+  const [mvIndex, setMvIndex] = useState(() => Math.max(0, Number(gameCheckpoints?.mystery?.index) || 0) % Math.max(1, mvPool.length));
+  const [mvMode, setMvMode] = useState(() => gameCheckpoints?.mystery?.mode || "missing_words");
   const [mvBlankInputs, setMvBlankInputs] = useState({});
   const [mvOrderedWords, setMvOrderedWords] = useState([]);
   const [mvSelectedOption, setMvSelectedOption] = useState("");
@@ -180,34 +207,34 @@ export default function GamesHubView({
   );
 
   // 2. Qui suis-je state
-  const [waiIndex, setWaiIndex] = useState(0);
+  const [waiIndex, setWaiIndex] = useState(() => Math.max(0, Number(gameCheckpoints?.whoami?.index) || 0) % Math.max(1, waiPool.length));
   const [waiCluesRevealed, setWaiCluesRevealed] = useState(1);
   const [waiResult, setWaiResult] = useState(null);
   const waiChallenge = useMemo(() => getWhoAmIChallenge(waiIndex), [waiIndex]);
 
   // 3. Chronologie state
-  const [chronoLevelIdx, setChronoLevelIdx] = useState(0);
+  const [chronoLevelIdx, setChronoLevelIdx] = useState(() => Math.max(0, Number(gameCheckpoints?.chrono?.index) || 0) % Math.max(1, chronoPool.length));
   const chronoRound = useMemo(() => buildChronologyRound(chronoLevelIdx, "v2"), [chronoLevelIdx]);
   const [chronoOrderIds, setChronoOrderIds] = useState(() => chronoRound.shuffledEvents.map((e) => e.id));
   const [chronoResult, setChronoResult] = useState(null);
 
   // 4. Paires state
-  const [pairsCatIdx, setPairsCatIdx] = useState(0);
+  const [pairsCatIdx, setPairsCatIdx] = useState(() => Math.max(0, Number(gameCheckpoints?.pairs?.index) || 0) % Math.max(1, pairsPool.length));
   const pairsRound = useMemo(() => buildWordPairsRound(pairsCatIdx, "v2"), [pairsCatIdx]);
   const [selectedLeftId, setSelectedLeftId] = useState(null);
   const [matchedIds, setMatchedIds] = useState([]);
   const [pairFeedback, setPairFeedback] = useState("");
 
   // 5. Énigme du Trésor state
-  const [advIdx, setAdvIdx] = useState(0);
-  const [advStepIdx, setAdvStepIdx] = useState(0);
+  const [advIdx, setAdvIdx] = useState(() => Math.max(0, Number(gameCheckpoints?.treasure?.index) || 0) % Math.max(1, TREASURE_RIDDLE_ADVENTURES.length));
+  const [advStepIdx, setAdvStepIdx] = useState(() => Math.max(0, Number(gameCheckpoints?.treasure?.stepIndex) || 0));
   const [advClues, setAdvClues] = useState([]);
   const [advCompleted, setAdvCompleted] = useState(false);
   const [advFeedback, setAdvFeedback] = useState("");
   const currentAdventure = useMemo(() => getTreasureAdventure(advIdx), [advIdx]);
 
   // 6. Écoute et Reconnais state
-  const [listenIdx, setListenIdx] = useState(0);
+  const [listenIdx, setListenIdx] = useState(() => Math.max(0, Number(gameCheckpoints?.listen?.index) || 0) % Math.max(1, listenPool.length));
   const [listenTranscriptVisible, setListenTranscriptVisible] = useState(false);
   const [listenResult, setListenResult] = useState(null);
   const listenItem = useMemo(() => getListenAndRecognizeItem(listenIdx), [listenIdx]);
@@ -230,11 +257,41 @@ export default function GamesHubView({
   const [duelLoadedChallenge, setDuelLoadedChallenge] = useState(null);
 
   // 9. Parcours Personnages state
-  const [charIdx, setCharIdx] = useState(0);
-  const [charQuizIdx, setCharQuizIdx] = useState(0);
+  const [charIdx, setCharIdx] = useState(() => Math.max(0, Number(gameCheckpoints?.characters?.index) || 0) % Math.max(1, CHARACTER_JOURNEYS_DATA.length));
+  const [charQuizIdx, setCharQuizIdx] = useState(() => Math.max(0, Number(gameCheckpoints?.characters?.stepIndex) || 0));
   const [charQuizCompleted, setCharQuizCompleted] = useState(false);
   const [charFeedback, setCharFeedback] = useState("");
   const currentCharacter = useMemo(() => getCharacterJourney(charIdx), [charIdx]);
+
+  // Persistance automatique de la position du joueur dans chaque mini-jeu (reprise exacte au retour)
+  useEffect(() => {
+    if (!onSaveGameCheckpoint || activeGame === "hub") return;
+    if (activeGame === "mystery") {
+      onSaveGameCheckpoint("mystery", { index: mvIndex, total: mvPool.length, mode: mvMode });
+    } else if (activeGame === "whoami") {
+      onSaveGameCheckpoint("whoami", { index: waiIndex, total: waiPool.length });
+    } else if (activeGame === "chrono") {
+      onSaveGameCheckpoint("chrono", { index: chronoLevelIdx, total: chronoPool.length });
+    } else if (activeGame === "pairs") {
+      onSaveGameCheckpoint("pairs", { index: pairsCatIdx, total: pairsPool.length });
+    } else if (activeGame === "treasure") {
+      onSaveGameCheckpoint("treasure", { index: advIdx, total: TREASURE_RIDDLE_ADVENTURES.length, stepIndex: advStepIdx });
+    } else if (activeGame === "listen") {
+      onSaveGameCheckpoint("listen", { index: listenIdx, total: listenPool.length });
+    } else if (activeGame === "characters") {
+      onSaveGameCheckpoint("characters", { index: charIdx, total: CHARACTER_JOURNEYS_DATA.length, stepIndex: charQuizIdx });
+    }
+  }, [
+    activeGame,
+    mvIndex, mvMode, mvPool.length,
+    waiIndex, waiPool.length,
+    chronoLevelIdx, chronoPool.length,
+    pairsCatIdx, pairsPool.length,
+    advIdx, advStepIdx,
+    listenIdx, listenPool.length,
+    charIdx, charQuizIdx,
+    onSaveGameCheckpoint
+  ]);
 
   const resetMysteryRound = (nextIdx = mvIndex, nextMode = mvMode) => {
     if (isGuest && guestPolicy?.enabled && nextIdx !== mvIndex) {
@@ -385,6 +442,8 @@ export default function GamesHubView({
     const filteredGames = selectedCategory === "all"
       ? visibleGames
       : visibleGames.filter((g) => g.category === selectedCategory);
+    const nextLocked = getNextLockedGame(visibleGames, totalStars);
+    const unlockedCount = visibleGames.filter((g) => isGameUnlockedByStars(g.id, totalStars).unlocked).length;
 
     return (
       <div className="v2-games-hub fade-in">
@@ -392,12 +451,16 @@ export default function GamesHubView({
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 14, flexWrap: "wrap" }}>
             <div>
               <span className="pill">
-                🎮 {visibleGames.length} Jeux Bibliques V2.1
+                🎮 {unlockedCount} / {visibleGames.length} Jeux débloqués · ⭐ {totalStars} étoile(s)
                 {gamesAdminCfg?.xpMultiplier > 1 ? ` · ⚡ Bonus ${gamesAdminCfg.xpMultiplier}x` : ""}
               </span>
               <h1 style={{ marginTop: 8, marginBottom: 6, fontSize: "clamp(1.35rem, 2.5vw, 1.85rem)" }}>Espace Jeux Bibliques</h1>
               <p className="muted" style={{ margin: 0 }}>
-                Découvrir, discerner, mémoriser, pratiquer et partager la Parole (Louis Segond 1910).
+                Récompenses unifiées avec le Parcours : <b>⭐ {totalStars} Étoiles</b> · <b>💎 {totalPearls} Perles</b> · <b>🏆 {totalXp} XP</b>.
+                {" "}
+                {nextLocked
+                  ? `Encore ${Math.max(0, nextLocked.requiredStars - totalStars)} ⭐ pour débloquer « ${nextLocked.titre} » (gagne des ⭐ dans les jeux ouverts ou aléatoirement dans le Parcours).`
+                  : "Tous les jeux sont débloqués ! Que la Parole continue de t'édifier ✨"}
               </p>
             </div>
             <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
@@ -437,45 +500,67 @@ export default function GamesHubView({
         <div className="v2-games-grid">
           {filteredGames.map((g) => {
             const isFeatured = g.id === gamesAdminCfg?.featuredGameId;
+            const starGate = isGameUnlockedByStars(g.id, totalStars);
             const isDiscoveryAllowed = !isGuest || !guestPolicy?.enabled || (guestPolicy.allowedMiniGameIds || []).includes(g.id);
+            const isPlayable = starGate.unlocked && isDiscoveryAllowed;
             const maxDaily = Number(guestPolicy?.maxDailyMiniGames ?? 2);
             const remainingDaily = Math.max(0, maxDaily - guestDailyCount);
+            const cp = gameCheckpoints?.[g.id] || null;
+            const cpLabel = formatCheckpointLabel(cp);
             return (
               <div
                 key={g.id}
-                className="card v2-game-card"
+                className={`card v2-game-card ${!starGate.unlocked ? "is-star-locked" : ""}`}
                 style={{
-                  ...(isFeatured ? { borderColor: "#f59e0b" } : {}),
-                  ...(!isDiscoveryAllowed ? { opacity: 0.88 } : {})
+                  ...(isFeatured && starGate.unlocked ? { borderColor: "#f59e0b" } : {}),
+                  ...(!isPlayable ? { opacity: 0.78 } : {})
                 }}
               >
                 <div className="v2-game-card-top">
-                  <span className="v2-game-emoji">{g.icone}</span>
+                  <span className="v2-game-emoji">{starGate.unlocked ? g.icone : "🔒"}</span>
                   <div style={{ display: "flex", gap: 6, flexWrap: "wrap", justifyContent: "flex-end" }}>
-                    {isFeatured && <span className="badge" style={{ background: "#fef3c7", color: "#92400e" }}>⭐ En vedette</span>}
-                    {g.isNew && <span className="badge" style={{ background: "#dbeafe", color: "#1d4ed8" }}>✨ Nouveau</span>}
-                    {!isDiscoveryAllowed ? (
-                      <span className="guest-lock-pill">🔒 Compte gratuit</span>
-                    ) : isGuest && guestPolicy?.enabled ? (
-                      <span className="badge" style={{ background: "#ecfdf5", color: "#047857" }}>
-                        🌱 Essai ({remainingDaily}/{maxDaily} auj.)
+                    {!starGate.unlocked ? (
+                      <span className="badge" style={{ background: "#fef3c7", color: "#92400e", fontWeight: 700 }}>
+                        🔒 {starGate.requiredStars} ⭐ requis
                       </span>
                     ) : (
-                      <span className="badge">{g.id === "daily" && dailyDoneToday ? "✅ Fait aujourd'hui" : g.badge}</span>
+                      <>
+                        {isFeatured && <span className="badge" style={{ background: "#fef3c7", color: "#92400e" }}>⭐ En vedette</span>}
+                        {!isDiscoveryAllowed ? (
+                          <span className="guest-lock-pill">🔒 Compte gratuit</span>
+                        ) : isGuest && guestPolicy?.enabled ? (
+                          <span className="badge" style={{ background: "#ecfdf5", color: "#047857" }}>
+                            🌱 Essai ({remainingDaily}/{maxDaily} auj.)
+                          </span>
+                        ) : (
+                          <span className="badge">{g.id === "daily" && dailyDoneToday ? "✅ Fait aujourd'hui" : g.badge}</span>
+                        )}
+                      </>
                     )}
                   </div>
                 </div>
                 <h3 style={{ margin: "10px 0 6px" }}>{g.titre}</h3>
                 <p className="muted" style={{ fontSize: 13, minHeight: 40 }}>{g.resume}</p>
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginTop: 10 }}>
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, marginTop: 10, flexWrap: "wrap" }}>
                   <span style={{ fontSize: 12, color: "var(--muted)" }}>
-                    Parties : {gameStats?.[g.id] || 0}
+                    {!starGate.unlocked
+                      ? `Encore ${starGate.missingStars} ⭐ pour ouvrir`
+                      : cpLabel
+                        ? `${cpLabel} · Parties : ${gameStats?.[g.id] || 0}`
+                        : `Parties : ${gameStats?.[g.id] || 0}`}
                   </span>
                   <button
-                    className={`btn ${isDiscoveryAllowed ? "primary" : "secondary"} small`}
+                    className={`btn ${isPlayable ? "primary" : "secondary"} small`}
                     onClick={() => handleLaunchGame(g.id)}
+                    aria-disabled={!starGate.unlocked}
                   >
-                    {isDiscoveryAllowed ? "Jouer →" : "🔒 Débloquer"}
+                    {!starGate.unlocked
+                      ? `🔒 ${starGate.requiredStars} ⭐`
+                      : !isDiscoveryAllowed
+                        ? "🔒 Débloquer"
+                        : cp && Number(cp.index) > 0
+                          ? "Reprendre →"
+                          : "Jouer →"}
                   </button>
                 </div>
               </div>
@@ -1406,6 +1491,8 @@ export default function GamesHubView({
             <DiscernmentGamesView
               key={activeGame}
               activeGame={activeGame}
+              gameCheckpoints={gameCheckpoints}
+              onSaveGameCheckpoint={onSaveGameCheckpoint}
               onReward={awardWithMultiplier}
               onAnchorVerse={onAnchorVerse}
               onToast={onToast}
@@ -1427,6 +1514,8 @@ export default function GamesHubView({
             <ExplorationChurchGamesView
               key={activeGame}
               activeGame={activeGame}
+              gameCheckpoints={gameCheckpoints}
+              onSaveGameCheckpoint={onSaveGameCheckpoint}
               onReward={awardWithMultiplier}
               onAnchorVerse={onAnchorVerse}
               onToast={onToast}

@@ -28,14 +28,19 @@ import { speakFrench, stopSpeech, playSfx } from "../../services/audioSpeech.js"
  */
 export default function ExplorationChurchGamesView({
   activeGame,
+  gameCheckpoints = {},
+  onSaveGameCheckpoint = null,
   onReward,
   onAnchorVerse,
   onToast,
   onConsumeGuestRound
 }) {
-  useEffect(() => () => stopSpeech(), []);
+  useEffect(() => {
+    stopSpeech();
+    return () => stopSpeech();
+  }, [activeGame]);
   /* ---------------- 5. L'ATELIER DES PARABOLES ---------------- */
-  const [parIdx, setParIdx] = useState(0);
+  const [parIdx, setParIdx] = useState(() => Math.max(0, Number(gameCheckpoints?.parables?.index) || 0) % PARABLES_WORKSHOP_ITEMS.length);
   const [parLeftSel, setParLeftSel] = useState(null);
   const [parMatchedIds, setParMatchedIds] = useState([]);
   const [parFeedback, setParFeedback] = useState("");
@@ -44,6 +49,7 @@ export default function ExplorationChurchGamesView({
   const parableRound = useMemo(() => buildParableRound(parIdx, "v21"), [parIdx]);
 
   const selectParable = (idx) => {
+    stopSpeech();
     if (idx !== parIdx && onConsumeGuestRound && !onConsumeGuestRound("parables")) return;
     setParIdx(idx);
     setParLeftSel(null);
@@ -54,14 +60,15 @@ export default function ExplorationChurchGamesView({
   };
 
   /* ---------------- 6. L'ATLAS DU PÈLERIN ---------------- */
-  const [atlasRegionIdx, setAtlasRegionIdx] = useState(0);
-  const [atlasTargetIdx, setAtlasTargetIdx] = useState(0);
+  const [atlasRegionIdx, setAtlasRegionIdx] = useState(() => Math.max(0, Number(gameCheckpoints?.atlas?.index) || 0) % BIBLE_ATLAS_REGIONS.length);
+  const [atlasTargetIdx, setAtlasTargetIdx] = useState(() => Math.max(0, Number(gameCheckpoints?.atlas?.stepIndex) || 0));
   const [atlasSolvedIds, setAtlasSolvedIds] = useState([]);
   const [atlasFeedback, setAtlasFeedback] = useState(null);
   const atlasRegion = useMemo(() => getAtlasRegion(atlasRegionIdx), [atlasRegionIdx]);
   const atlasTarget = atlasRegion.locations[atlasTargetIdx % atlasRegion.locations.length];
 
   const selectAtlasRegion = (idx) => {
+    stopSpeech();
     if (idx !== atlasRegionIdx && onConsumeGuestRound && !onConsumeGuestRound("atlas")) return;
     setAtlasRegionIdx(idx);
     setAtlasTargetIdx(0);
@@ -70,7 +77,7 @@ export default function ExplorationChurchGamesView({
   };
 
   /* ---------------- 7. GRILLES DES ÉCRITURES (MOTS MÊLÉS) ---------------- */
-  const [wgIdx, setWgIdx] = useState(0);
+  const [wgIdx, setWgIdx] = useState(() => Math.max(0, Number(gameCheckpoints?.wordgrid?.index) || 0) % BIBLE_WORDSEARCH_GRIDS.length);
   const [wgStartCell, setWgStartCell] = useState(null);
   const [wgFoundWords, setWgFoundWords] = useState([]);
   const [wgFoundCells, setWgFoundCells] = useState([]);
@@ -79,6 +86,7 @@ export default function ExplorationChurchGamesView({
   const wordGrid = useMemo(() => buildWordSearchGrid(wgIdx), [wgIdx]);
 
   const selectWordGrid = (idx) => {
+    stopSpeech();
     if (idx !== wgIdx && onConsumeGuestRound && !onConsumeGuestRound("wordgrid")) return;
     setWgIdx(idx);
     setWgStartCell(null);
@@ -87,6 +95,18 @@ export default function ExplorationChurchGamesView({
     setWgHintCell(null);
     setWgFeedback("");
   };
+
+  // Persistance automatique de l'avancement des jeux d'exploration
+  useEffect(() => {
+    if (!onSaveGameCheckpoint) return;
+    if (activeGame === "parables") {
+      onSaveGameCheckpoint("parables", { index: parIdx, total: PARABLES_WORKSHOP_ITEMS.length });
+    } else if (activeGame === "atlas") {
+      onSaveGameCheckpoint("atlas", { index: atlasRegionIdx, total: BIBLE_ATLAS_REGIONS.length, stepIndex: atlasTargetIdx });
+    } else if (activeGame === "wordgrid") {
+      onSaveGameCheckpoint("wordgrid", { index: wgIdx, total: BIBLE_WORDSEARCH_GRIDS.length });
+    }
+  }, [activeGame, parIdx, atlasRegionIdx, atlasTargetIdx, wgIdx, onSaveGameCheckpoint]);
 
   /* ---------------- 8. SOIRÉE D'ÉGLISE / CULTE FAMILIAL ---------------- */
   const [teamCount, setTeamCount] = useState(2);

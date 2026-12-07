@@ -1,3 +1,5 @@
+import { rollParcoursStageStar } from "./gameProgression.js";
+
 /** Plafonds partagés avec firestore.rules (150 XP, 5 perles, bonus 8000 / 500). */
 export const XP_PER_VALIDATED_STAGE = 150;
 export const PEARLS_PER_VALIDATED_STAGE = 5;
@@ -156,12 +158,22 @@ export function awardStageCompletion(prev, stage, now = Date.now(), epochId = ""
   const base = prev && typeof prev === "object" ? prev : {};
   const completed = Array.isArray(base.completedStages) ? base.completedStages : [];
   if (completed.includes(stage.id)) {
-    return { saved: base, gainedXp: 0, gainedPearls: 0, alreadyDone: true, breakdown: null };
+    return { saved: base, gainedXp: 0, gainedPearls: 0, gainedStars: 0, alreadyDone: true, breakdown: null };
   }
 
   const breakdown = perf ? computeStageReward(stage, perf) : null;
-  const gainedXp = breakdown ? breakdown.xp : (stage.recompense?.xp || 20);
+  const gainedXp = breakdown ? breakdown.xp : (stage.recompense?.xp || 12);
   const gainedPearls = breakdown ? breakdown.pearls : (stage.recompense?.perles || 1);
+  const prevStarStages = Array.isArray(base.starStages) ? base.starStages : [];
+  const starRoll = rollParcoursStageStar({
+    stage,
+    wrongAttempts: perf?.wrongAttempts || 0,
+    usedReveal: Boolean(perf?.usedReveal),
+    alreadyEarnedStageStar: prevStarStages.includes(stage.id),
+    rng: perf?.rng
+  });
+  const gainedStars = starRoll.stars;
+  const nextStarStages = gainedStars > 0 ? [...prevStarStages, stage.id] : prevStarStages;
   const nextCompleted = [...completed, stage.id];
   const cards = { ...(base.leitnerCards || {}) };
   const existing = cards[stage.ref];
@@ -185,12 +197,15 @@ export function awardStageCompletion(prev, stage, now = Date.now(), epochId = ""
       completedStages: nextCompleted,
       xp: capped.xp,
       pearls: capped.pearls,
+      stars: (Number(base.stars) || 0) + gainedStars,
+      starStages: nextStarStages,
       streak: streakUpdate.streak,
       lastActiveDay: streakUpdate.lastActiveDay,
       leitnerCards: cards
     },
     gainedXp,
     gainedPearls,
+    gainedStars,
     alreadyDone: false,
     breakdown
   };

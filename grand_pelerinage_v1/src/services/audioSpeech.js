@@ -394,6 +394,17 @@ export function stopSpeech() {
   }
 }
 
+// Sécurité globale : arrête immédiatement le lecteur audio si le joueur change de vue, quitte ou masque la page
+if (typeof window !== "undefined") {
+  window.addEventListener("pagehide", () => stopSpeech());
+  window.addEventListener("hashchange", () => stopSpeech());
+  if (typeof document !== "undefined") {
+    document.addEventListener("visibilitychange", () => {
+      if (document.hidden) stopSpeech();
+    });
+  }
+}
+
 export function triggerHaptic(pattern = [20, 40, 20]) {
   if (!isHapticEnabled()) return;
   if (typeof window !== "undefined" && "vibrate" in navigator) {

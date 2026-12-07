@@ -24,6 +24,15 @@ import {
   TOTAL_BIBLE_CHAPTERS,
   findBibleBookById
 } from "../src/services/fullBibleService.js";
+import {
+  GAME_STAR_REQUIREMENTS,
+  isGameUnlockedByStars,
+  computeGameStarsEarned,
+  rollParcoursStageStar,
+  mergeGameCheckpoints,
+  formatCheckpointLabel
+} from "../src/services/gameProgression.js";
+import { reconcilePelerinData } from "../src/services/dataReconciliation.js";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -157,5 +166,53 @@ test("4. UI/UX Zéro-scroll en jeu, correction débordement Ligue Céleste et r�
   assert.match(mainSrc, /handleUnlockStudyHint/);
   assert.match(mainSrc, /handleUsePartialHelper/);
   assert.match(mainSrc, /handleRevealFullSolution/);
+});
+
+test("6. Étoiles unifiées, déblocage progressif des 17 jeux, étoiles aléatoires Parcours, persistance et arrêt auto audio", () => {
+  assert.equal(Object.keys(GAME_STAR_REQUIREMENTS).length, 17);
+  assert.equal(isGameUnlockedByStars("daily", 0).unlocked, true);
+  assert.equal(isGameUnlockedByStars("mystery", 0).unlocked, false);
+  assert.equal(isGameUnlockedByStars("mystery", 2).unlocked, true);
+  assert.equal(isGameUnlockedByStars("churchquiz", 63).unlocked, false);
+  assert.equal(isGameUnlockedByStars("churchquiz", 64).unlocked, true);
+
+  assert.equal(computeGameStarsEarned({ score: 5, total: 5 }), 3);
+  assert.equal(computeGameStarsEarned({ score: 4, total: 5 }), 2);
+  assert.equal(computeGameStarsEarned({ score: 3, total: 5 }), 1);
+  assert.equal(computeGameStarsEarned({ score: 1, total: 5 }), 0);
+
+  // Étoiles aléatoires sur les étapes du Parcours (pas sur toutes les étapes)
+  const drop = rollParcoursStageStar({ stage: { difficulte: "debutant" }, wrongAttempts: 0, rng: () => 0.1 });
+  const noDrop = rollParcoursStageStar({ stage: { difficulte: "debutant" }, wrongAttempts: 0, rng: () => 0.9 });
+  const revealedNoDrop = rollParcoursStageStar({ stage: { difficulte: "expert" }, usedReveal: true, rng: () => 0.01 });
+  assert.equal(drop.stars, 1);
+  assert.equal(noDrop.stars, 0);
+  assert.equal(revealedNoDrop.stars, 0);
+
+  // Persistance & fusion cloud des checkpoints de jeux + starStages
+  const merged = mergeGameCheckpoints(
+    { berean: { index: 5, total: 15, bestStars: 2, updatedAt: 2000 } },
+    { berean: { index: 2, total: 15, bestStars: 3, updatedAt: 1000 }, mystery: { index: 3, total: 12, updatedAt: 1500 } }
+  );
+  assert.equal(merged.berean.index, 5);
+  assert.equal(merged.berean.bestStars, 3);
+  assert.equal(merged.mystery.index, 3);
+  assert.equal(formatCheckpointLabel(merged.berean), "Position : 6 / 15");
+
+  const rec = reconcilePelerinData(
+    { saved: { stars: 6, starStages: [1, 4], gameCheckpoints: { berean: { index: 5, total: 15, updatedAt: 2000 } } } },
+    { saved: { stars: 4, starStages: [4, 7], gameCheckpoints: { mystery: { index: 2, total: 12, updatedAt: 1000 } } } }
+  );
+  assert.equal(rec.saved.stars, 6);
+  assert.deepEqual(rec.saved.starStages.sort((a, b) => a - b), [1, 4, 7]);
+  assert.equal(rec.saved.gameCheckpoints.berean.index, 5);
+  assert.equal(rec.saved.gameCheckpoints.mystery.index, 2);
+
+  // Arrêt automatique de l'audio au changement de page/jeu/étape
+  const audioSrc = readApp("src/services/audioSpeech.js");
+  assert.match(audioSrc, /visibilitychange/);
+  assert.match(audioSrc, /hashchange/);
+  const mainSrc = readApp("src/main.jsx");
+  assert.match(mainSrc, /\[tab,\s*currentStageId,\s*activeGameId\]/);
 });
 

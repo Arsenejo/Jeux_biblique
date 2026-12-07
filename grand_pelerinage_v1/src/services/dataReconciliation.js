@@ -1,5 +1,6 @@
 // Module de réconciliation, migration V2 et synchronisation résiliente multi-appareils
 // Garantit : Zéro perte de données, Zéro écrasement intempestif, Zéro doublon.
+import { mergeGameCheckpoints } from "./gameProgression.js";
 
 export const DATA_SCHEMA_VERSION = 2;
 
@@ -44,6 +45,11 @@ export function migratePelerinProfileV2(rawSaved = {}) {
     gameStats:
       base.gameStats && typeof base.gameStats === "object" && !Array.isArray(base.gameStats)
         ? base.gameStats
+        : {},
+    starStages: Array.isArray(base.starStages) ? Array.from(new Set(base.starStages)) : [],
+    gameCheckpoints:
+      base.gameCheckpoints && typeof base.gameCheckpoints === "object" && !Array.isArray(base.gameCheckpoints)
+        ? base.gameCheckpoints
         : {},
     missionsState:
       base.missionsState && typeof base.missionsState === "object" && !Array.isArray(base.missionsState)
@@ -180,6 +186,13 @@ export function reconcilePelerinData(localData = {}, cloudData = {}) {
   const finalLeitnerCards = { ...mergedCards };
 
   const mergedStars = Math.max(Number(localSaved.stars) || 0, Number(cloudSaved.stars) || 0);
+  const mergedStarStages = Array.from(
+    new Set([
+      ...(Array.isArray(localSaved.starStages) ? localSaved.starStages : []),
+      ...(Array.isArray(cloudSaved.starStages) ? cloudSaved.starStages : [])
+    ])
+  );
+  const mergedGameCheckpoints = mergeGameCheckpoints(localSaved.gameCheckpoints, cloudSaved.gameCheckpoints);
   const mergedChests = Array.from(
     new Set([
       ...(Array.isArray(localSaved.unlockedChests) ? localSaved.unlockedChests : []),
@@ -248,6 +261,8 @@ export function reconcilePelerinData(localData = {}, cloudData = {}) {
     anchoredVerses: mergedAnchored,
     ...(mergedMastered.length > 0 ? { masteredBooks: mergedMastered } : {}),
     ...(mergedStars > 0 ? { stars: mergedStars } : {}),
+    ...(mergedStarStages.length > 0 ? { starStages: mergedStarStages } : {}),
+    ...(Object.keys(mergedGameCheckpoints).length > 0 ? { gameCheckpoints: mergedGameCheckpoints } : {}),
     ...(mergedChests.length > 0 ? { unlockedChests: mergedChests } : {}),
     ...(mergedPlayedCharacters.length > 0 ? { playedCharacters: mergedPlayedCharacters } : {}),
     ...(mergedAccessibility ? { accessibility: mergedAccessibility } : {}),

@@ -26,37 +26,56 @@ import { speakFrench, stopSpeech, playSfx } from "../../services/audioSpeech.js"
  */
 export default function DiscernmentGamesView({
   activeGame,
+  gameCheckpoints = {},
+  onSaveGameCheckpoint = null,
   onReward,
   onAnchorVerse,
   onToast,
   onConsumeGuestRound
 }) {
-  useEffect(() => () => stopSpeech(), []);
-  // 1. L'Épreuve des Béréens
-  const [berIdx, setBerIdx] = useState(0);
+  useEffect(() => {
+    stopSpeech();
+    return () => stopSpeech();
+  }, [activeGame]);
+  // 1. L'Épreuve des Béréens (reprise persistante)
+  const [berIdx, setBerIdx] = useState(() => Math.max(0, Number(gameCheckpoints?.berean?.index) || 0) % BEREAN_TEST_ITEMS.length);
   const [berChosen, setBerChosen] = useState(null);
   const [berResult, setBerResult] = useState(null);
   const [berStreak, setBerStreak] = useState(0);
   const currentBerean = BEREAN_TEST_ITEMS[berIdx % BEREAN_TEST_ITEMS.length];
 
-  // 2. Prophétie & Accomplissement
-  const [prophIdx, setProphIdx] = useState(0);
+  // 2. Prophétie & Accomplissement (reprise persistante)
+  const [prophIdx, setProphIdx] = useState(() => Math.max(0, Number(gameCheckpoints?.prophecy?.index) || 0) % PROPHECY_FULFILLMENT_ITEMS.length);
   const [prophChosen, setProphChosen] = useState(null);
   const [prophResult, setProphResult] = useState(null);
   const prophRound = useMemo(() => buildProphecyRound(prophIdx, "v21"), [prophIdx]);
 
-  // 3. Paroles de Vérité (Qui a dit cela ?)
-  const [wsIdx, setWsIdx] = useState(0);
+  // 3. Paroles de Vérité (reprise persistante)
+  const [wsIdx, setWsIdx] = useState(() => Math.max(0, Number(gameCheckpoints?.whosaid?.index) || 0) % WHO_SAID_IT_ITEMS.length);
   const [wsSpeaker, setWsSpeaker] = useState(null);
   const [wsContext, setWsContext] = useState(null);
   const [wsResult, setWsResult] = useState(null);
   const wsRound = useMemo(() => buildWhoSaidRound(wsIdx, "v21"), [wsIdx]);
 
-  // 4. Le Bouclier de la Foi
-  const [shIdx, setShIdx] = useState(0);
+  // 4. Le Bouclier de la Foi (reprise persistante)
+  const [shIdx, setShIdx] = useState(() => Math.max(0, Number(gameCheckpoints?.shield?.index) || 0) % FAITH_SHIELD_SCENARIOS.length);
   const [shChosen, setShChosen] = useState(null);
   const [shResult, setShResult] = useState(null);
   const shRound = useMemo(() => buildFaithShieldRound(shIdx, "v21"), [shIdx]);
+
+  // Persistance automatique de l'avancement
+  useEffect(() => {
+    if (!onSaveGameCheckpoint) return;
+    if (activeGame === "berean") {
+      onSaveGameCheckpoint("berean", { index: berIdx, total: BEREAN_TEST_ITEMS.length });
+    } else if (activeGame === "prophecy") {
+      onSaveGameCheckpoint("prophecy", { index: prophIdx, total: PROPHECY_FULFILLMENT_ITEMS.length });
+    } else if (activeGame === "whosaid") {
+      onSaveGameCheckpoint("whosaid", { index: wsIdx, total: WHO_SAID_IT_ITEMS.length });
+    } else if (activeGame === "shield") {
+      onSaveGameCheckpoint("shield", { index: shIdx, total: FAITH_SHIELD_SCENARIOS.length });
+    }
+  }, [activeGame, berIdx, prophIdx, wsIdx, shIdx, onSaveGameCheckpoint]);
 
   /* ---------------- 1. L'ÉPREUVE DES BÉRÉENS ---------------- */
   if (activeGame === "berean") {

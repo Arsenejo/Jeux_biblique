@@ -68,6 +68,7 @@ import {
   spendPearls,
   updateDailyStreak
 } from "./services/progression";
+import { computeGameStarsEarned } from "./services/gameProgression";
 import { createMemorizationCard, getMemorizationDashboardStats } from "./services/memorizationEngine";
 import { getEpochChests } from "./services/gamificationEngine";
 import {
@@ -1108,6 +1109,13 @@ function App() {
     }
   };
 
+  // Arrêt automatique du lecteur audio dès que le joueur change d'onglet, d'étape ou de jeu
+  useEffect(() => {
+    stopSpeech();
+    setExerciseAudioPlaying(false);
+    setAudioPlaying(false);
+  }, [tab, currentStageId, activeGameId]);
+
   // Gestion de l'audio
   const handleToggleAudio = (text) => {
     if (audioPlaying) {
@@ -1665,9 +1673,13 @@ function App() {
         const speedTag = bd?.speedBonusXp > 0 ? " · ⚡ Bonus rapidité !" : "";
         const errTag = wrongAttempts > 0 ? ` · ${wrongAttempts} essai(s) avant succès` : "";
         const revealTag = usedRevealSolution ? " · Solution révélée" : "";
+        const starTag = reward.gainedStars > 0 ? ` · +${reward.gainedStars} ⭐ Étoile bonus !` : "";
         setExerciseFeedback(
-          `Bravo ! +${reward.gainedXp} XP${reward.gainedPearls > 0 ? ` · +${reward.gainedPearls} 💎` : ""}${speedTag}${errTag}${revealTag} ✨`
+          `Bravo ! +${reward.gainedXp} XP${reward.gainedPearls > 0 ? ` · +${reward.gainedPearls} 💎` : ""}${starTag}${speedTag}${errTag}${revealTag} ✨`
         );
+        if (reward.gainedStars > 0) {
+          notify(`⭐ Étoile surprise obtenue (+${reward.gainedStars} ⭐) ! Elle sert à débloquer les jeux.`);
+        }
       }
 
       const prevLeague = getCurrentLeague(saved.xp || 0).league;
@@ -2188,28 +2200,70 @@ function App() {
     }
   }, [frontierStage?.id, memorizationStats.dueCount, saved.lastActiveDay, streak, churchGroupState?.code, notifPrefs, user?.uid]);
 
-  const handleV2GameReward = ({ gameId, xp: gainXp = 0, pearls: gainPearls = 0, stars: gainStars = 0, characterId }) => {
-    // Rééquilibrage V2.5 : récompenses mesurées et durables (5 à 18 XP, 0 à 1 Perle par partie)
+  const handleSaveGameCheckpoint = useCallback((gameId, checkpoint) => {
+    if (!gameId || !checkpoint || typeof checkpoint !== "object") return;
+    setSaved((prev) => {
+      const prevCp = prev.gameCheckpoints && typeof prev.gameCheckpoints === "object" ? prev.gameCheckpoints : {};
+      const existing = prevCp[gameId] || {};
+      const nextEntry = {
+        ...existing,
+        ...checkpoint,
+        bestStars: Math.max(Number(existing.bestStars) || 0, Number(checkpoint.bestStars) || 0),
+        updatedAt: Date.now()
+      };
+      // Évite les re-renders inutiles si l'état n'a pas changé
+      if (
+        existing.index === nextEntry.index &&
+        existing.total === nextEntry.total &&
+        existing.mode === nextEntry.mode &&
+        existing.stepIndex === nextEntry.stepIndex &&
+        existing.bestStars === nextEntry.bestStars
+      ) {
+        return prev;
+      }
+      return {
+        ...prev,
+        gameCheckpoints: {
+          ...prevCp,
+          [gameId]: nextEntry
+        }
+      };
+    });
+  }, []);
+
+  const handleV2GameReward = ({ gameId, xp: gainXp = 0, pearls: gainPearls = 0, stars: gainStars = 0, score = null, total = null, characterId }) => {
+    // Rééquilibrage V2.5 + Étoiles unifiées V2.6 (XP, Perles et Étoiles partagés entre Parcours & Jeux)
     const balancedXp = gainXp > 0 ? Math.min(18, Math.max(5, Math.round(Number(gainXp) * 0.5))) : 0;
     const balancedPearls = gainPearls > 0 ? Math.min(1, Math.round(Number(gainPearls))) : 0;
+    const earnedStars = computeGameStarsEarned({ score, total, rawStars: gainStars });
     setSaved((prev) => {
       const count = Array.isArray(prev.completedStages) ? prev.completedStages.length : 0;
       const capped = clampScore(count, (prev.xp || 0) + balancedXp, (prev.pearls || 0) + balancedPearls);
       const streakUp = updateDailyStreak(prev, Date.now());
       const prevGameStats = prev.gameStats && typeof prev.gameStats === "object" ? prev.gameStats : {};
+      const prevCp = prev.gameCheckpoints && typeof prev.gameCheckpoints === "object" ? prev.gameCheckpoints : {};
+      const prevGameCp = prevCp[gameId] || {};
       const prevChars = Array.isArray(prev.playedCharacters) ? prev.playedCharacters : [];
       const nextChars = characterId && !prevChars.includes(characterId) ? [...prevChars, characterId] : prevChars;
       return {
         ...prev,
         xp: capped.xp,
         pearls: capped.pearls,
-        stars: (prev.stars || 0) + gainStars,
+        stars: (prev.stars || 0) + earnedStars,
         streak: streakUp.streak,
         lastActiveDay: streakUp.lastActiveDay,
         playedCharacters: nextChars,
         gameStats: {
           ...prevGameStats,
           [gameId]: (prevGameStats[gameId] || 0) + 1
+        },
+        gameCheckpoints: {
+          ...prevCp,
+          [gameId]: {
+            ...prevGameCp,
+            bestStars: Math.max(Number(prevGameCp.bestStars) || 0, earnedStars),
+            updatedAt: Date.now()
+          }
         }
       };
     });
@@ -2219,30 +2273,43 @@ function App() {
   const handleDailyChallengeCompleted = ({ dateKey, score, total, recompense }) => {
     const dailyXp = Math.min(20, Math.max(10, Math.round((Number(recompense?.xp) || 20) * 0.5)));
     const dailyPearls = score >= Math.max(1, total - 1) ? 2 : 1;
+    const dailyStars = computeGameStarsEarned({ score, total });
     setSaved((prev) => {
       const count = Array.isArray(prev.completedStages) ? prev.completedStages.length : 0;
       const capped = clampScore(count, (prev.xp || 0) + dailyXp, (prev.pearls || 0) + dailyPearls);
       const streakUp = updateDailyStreak(prev, Date.now());
       const prevDaily = prev.dailyChallengeHistory && typeof prev.dailyChallengeHistory === "object" ? prev.dailyChallengeHistory : {};
+      const prevCp = prev.gameCheckpoints && typeof prev.gameCheckpoints === "object" ? prev.gameCheckpoints : {};
+      const prevDailyCp = prevCp.daily || {};
       return {
         ...prev,
         xp: capped.xp,
         pearls: capped.pearls,
-        stars: (prev.stars || 0) + (score >= total - 1 ? 3 : 2),
+        stars: (prev.stars || 0) + dailyStars,
         streak: streakUp.streak,
         lastActiveDay: streakUp.lastActiveDay,
         dailyChallengeHistory: {
           ...prevDaily,
-          [dateKey]: { score, total, completedAt: Date.now() }
+          [dateKey]: { score, total, stars: dailyStars, completedAt: Date.now() }
         },
         gameStats: {
           ...(prev.gameStats || {}),
           daily: ((prev.gameStats || {}).daily || 0) + 1
+        },
+        gameCheckpoints: {
+          ...prevCp,
+          daily: {
+            ...prevDailyCp,
+            index: total,
+            total,
+            bestStars: Math.max(Number(prevDailyCp.bestStars) || 0, dailyStars),
+            updatedAt: Date.now()
+          }
         }
       };
     });
     if (motionAllowed()) setConfettiActive(true);
-    notify(`☀️ Défi du Jour validé (${score}/${total}) ! +${dailyXp} XP · +${dailyPearls} 💎`);
+    notify(`☀️ Défi du Jour validé (${score}/${total}) ! +${dailyXp} XP · +${dailyPearls} 💎${dailyStars > 0 ? ` · +${dailyStars} ⭐` : ""}`);
   };
 
   const handleUpdateMemorizationCard = (ref, updatedCard) => {
@@ -2874,6 +2941,7 @@ function App() {
             <div className="stats-row">
               <Stat icon={<Flame />} label="Série de jours" value={`${streak} jour`} tone="orange" />
               <Stat icon={<Gem />} label="Perles de vie" value={pearls} tone="blue" />
+              <Stat icon={<Star />} label="Étoiles Jeux" value={`${saved.stars || 0} ⭐`} tone="orange" />
               <Stat icon={<Trophy />} label="Points de joie" value={`${xp} XP`} tone="green" />
               <Stat
                 icon={<Heart />}
@@ -4089,6 +4157,11 @@ function App() {
                   pedagogicalProfile={saved.pedagogicalProfile || "explorateur"}
                   dailyChallengeHistory={saved.dailyChallengeHistory || {}}
                   gameStats={saved.gameStats || {}}
+                  gameCheckpoints={saved.gameCheckpoints || {}}
+                  totalStars={saved.stars || 0}
+                  totalPearls={pearls}
+                  totalXp={xp}
+                  onSaveGameCheckpoint={handleSaveGameCheckpoint}
                   gamesAdminConfig={gamesAdminConfig}
                   systemFlags={systemFlags}
                   isGuest={isGuest}
