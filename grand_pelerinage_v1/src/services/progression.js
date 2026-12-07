@@ -51,15 +51,109 @@ export function updateDailyStreak(prev, now = Date.now()) {
   };
 }
 
-export function awardStageCompletion(prev, stage, now = Date.now(), epochId = "") {
+export const HELPER_COSTS = {
+  hint: 1,    // Débloquer le Conseil Biblique
+  partial: 2, // Placer 1 mot / éliminer 2 faux choix / relier 1 paire
+  reveal: 4,  // Révéler la bonne réponse ou le bon ordre complet
+  lamp: 5     // Restaurer une lampe dans la Boutique de Grâce
+};
+
+/**
+ * Calcule la récompense finale d'une étape selon la rapidité, la précision (essais)
+ * et l'utilisation éventuelle d'une révélation complète.
+ */
+export function computeStageReward(
+  stage,
+  {
+    wrongAttempts = 0,
+    timeLeft = null,
+    timeLimit = null,
+    contemplativeMode = false,
+    usedReveal = false
+  } = {}
+) {
+  const baseXp = Math.max(15, Number(stage?.recompense?.xp) || 25);
+  const basePearls = Math.max(1, Number(stage?.recompense?.perles) || 2);
+
+  if (usedReveal) {
+    return {
+      xp: Math.max(8, Math.round(baseXp * 0.25)),
+      pearls: 0,
+      speedBonusXp: 0,
+      speedBonusPearls: 0,
+      accuracyFactor: 0.25,
+      timedOut: false,
+      usedReveal: true
+    };
+  }
+
+  const errors = Math.max(0, Number(wrongAttempts) || 0);
+  const accuracyFactor = Math.max(0.35, Number((1 - errors * 0.2).toFixed(2)));
+  const isTimed = Boolean(timeLimit && !contemplativeMode && timeLeft !== null);
+  const timedOut = Boolean(isTimed && timeLeft <= 0);
+  const timeFactor = timedOut ? 0.6 : 1;
+
+  let speedBonusXp = 0;
+  let speedBonusPearls = 0;
+  if (isTimed && !timedOut && errors === 0) {
+    if (timeLeft >= timeLimit * 0.5) {
+      speedBonusXp = Math.max(5, Math.round(baseXp * 0.35));
+      speedBonusPearls = 1;
+    } else if (timeLeft > 0) {
+      speedBonusXp = Math.max(3, Math.round(baseXp * 0.15));
+    }
+  }
+
+  const xp = Math.max(10, Math.round(baseXp * accuracyFactor * timeFactor) + speedBonusXp);
+  const reducedBasePearls = timedOut
+    ? Math.max(1, basePearls - 1)
+    : Math.max(1, basePearls - Math.min(Math.max(0, basePearls - 1), errors));
+  const pearls = Math.min(PEARLS_PER_VALIDATED_STAGE, reducedBasePearls + speedBonusPearls);
+
+  return {
+    xp,
+    pearls,
+    speedBonusXp,
+    speedBonusPearls,
+    accuracyFactor,
+    timedOut,
+    usedReveal: false
+  };
+}
+
+/**
+ * Dépense des Perles de vie (💎) pour activer une aide biblique (conseil, indice partiel, révélation).
+ */
+export function spendPearls(prev, cost = 1) {
+  const base = prev && typeof prev === "object" ? prev : {};
+  const needed = Math.max(0, Math.round(Number(cost) || 0));
+  const current = Math.max(0, Number(base.pearls) || 0);
+  if (current < needed) {
+    return {
+      ok: false,
+      saved: base,
+      remainingPearls: current,
+      error: `Il te faut ${needed} 💎 Perle(s) (tu en as ${current} 💎). Gagne des Perles en réussissant des étapes ou des mini-jeux !`
+    };
+  }
+  const remainingPearls = current - needed;
+  return {
+    ok: true,
+    saved: { ...base, pearls: remainingPearls },
+    remainingPearls
+  };
+}
+
+export function awardStageCompletion(prev, stage, now = Date.now(), epochId = "", perf = null) {
   const base = prev && typeof prev === "object" ? prev : {};
   const completed = Array.isArray(base.completedStages) ? base.completedStages : [];
   if (completed.includes(stage.id)) {
-    return { saved: base, gainedXp: 0, gainedPearls: 0, alreadyDone: true };
+    return { saved: base, gainedXp: 0, gainedPearls: 0, alreadyDone: true, breakdown: null };
   }
 
-  const gainedXp = stage.recompense?.xp || 20;
-  const gainedPearls = stage.recompense?.perles || 1;
+  const breakdown = perf ? computeStageReward(stage, perf) : null;
+  const gainedXp = breakdown ? breakdown.xp : (stage.recompense?.xp || 20);
+  const gainedPearls = breakdown ? breakdown.pearls : (stage.recompense?.perles || 1);
   const nextCompleted = [...completed, stage.id];
   const cards = { ...(base.leitnerCards || {}) };
   const existing = cards[stage.ref];
@@ -89,7 +183,8 @@ export function awardStageCompletion(prev, stage, now = Date.now(), epochId = ""
     },
     gainedXp,
     gainedPearls,
-    alreadyDone: false
+    alreadyDone: false,
+    breakdown
   };
 }
 

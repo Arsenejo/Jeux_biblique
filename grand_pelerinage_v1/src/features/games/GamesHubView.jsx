@@ -100,6 +100,8 @@ export default function GamesHubView({
 }) {
   const [activeGame, setActiveGame] = useState("hub");
   const [selectedCategory, setSelectedCategory] = useState("all");
+  const [gameAudioPlaying, setGameAudioPlaying] = useState(false);
+  const gameStageRef = React.useRef(null);
   const [guestDailyCount, setGuestDailyCount] = useState(() => getGuestDailyGamesState().count);
   const todayKey = getTodayDateKey();
   const dailyDoneToday = Boolean(dailyChallengeHistory?.[todayKey]);
@@ -484,22 +486,130 @@ export default function GamesHubView({
     );
   }
 
+  const handleReadActiveGameAudio = () => {
+    if (gameAudioPlaying) {
+      stopSpeech();
+      setGameAudioPlaying(false);
+      return;
+    }
+    const parts = [];
+    if (activeGame === "mystery" && mvChallenge?.verse) {
+      parts.push(`Le Verset Mystère. ${mvChallenge.verse.ref}.`);
+      if (mvMode === "missing_words") {
+        parts.push("Complète les mots manquants du verset.");
+      } else if (mvMode === "order_words") {
+        parts.push(`Reconstruis le verset avec les mots : ${(mvChallenge.tokensShuffled || []).join(", ")}.`);
+      } else if (mvChallenge.prompt) {
+        parts.push(mvChallenge.prompt);
+      }
+      if (Array.isArray(mvChallenge.options) && mvChallenge.options.length > 0) {
+        parts.push(`Propositions : ${mvChallenge.options.map((o, i) => `Option ${String.fromCharCode(65 + i)}, ${o.label || o}`).join(". ")}.`);
+      }
+    } else if (activeGame === "whoami" && waiChallenge) {
+      const visibleClues = (waiChallenge.indices || []).slice(0, waiCluesShown);
+      parts.push(`Qui suis-je ? Indices : ${visibleClues.join(". ")}.`);
+      if (Array.isArray(waiChallenge.options)) {
+        parts.push(`Propositions : ${waiChallenge.options.join(", ")}.`);
+      }
+    } else if (activeGame === "chrono" && chronoRound) {
+      parts.push(`Chronologie Biblique : ${chronoRound.titre}. Replace les événements dans l'ordre.`);
+      const items = chronoOrderIds
+        .map((id, idx) => {
+          const ev = (chronoRound.events || []).find((e) => e.id === id);
+          return ev ? `${idx + 1}, ${ev.label}` : "";
+        })
+        .filter(Boolean);
+      if (items.length) parts.push(items.join(". "));
+    } else if (activeGame === "pairs" && pairsRound) {
+      parts.push(`Les Paires de la Parole : ${pairsRound.description || pairsRound.titre}.`);
+      parts.push(`À gauche : ${(pairsRound.leftItems || []).map((l) => l.text).join(", ")}.`);
+      parts.push(`À droite : ${(pairsRound.rightItems || []).map((r) => r.text).join(", ")}.`);
+    } else if (activeGame === "treasure" && currentAdventure) {
+      const step = currentAdventure.etapes?.[advStepIdx];
+      if (step) {
+        parts.push(`L'Énigme du Trésor. ${step.enigme}`);
+        if (Array.isArray(step.options)) {
+          parts.push(`Choix : ${step.options.map((o, i) => `Option ${String.fromCharCode(65 + i)}, ${o}`).join(". ")}.`);
+        }
+      }
+    } else if (activeGame === "listen" && listenItem) {
+      parts.push(`${listenItem.audioText}. ${listenItem.question}`);
+      if (Array.isArray(listenItem.shuffledOptions)) {
+        parts.push(`Choix : ${listenItem.shuffledOptions.map((o, i) => `Option ${String.fromCharCode(65 + i)}, ${o.label}`).join(". ")}.`);
+      }
+    } else if (activeGame === "daily" && dailyData?.questions?.[dailyQIdx]) {
+      const q = dailyData.questions[dailyQIdx];
+      parts.push(`Défi du Jour, question ${dailyQIdx + 1}. ${q.prompt}`);
+      if (Array.isArray(q.options)) {
+        parts.push(`Propositions : ${q.options.map((o, i) => `Option ${String.fromCharCode(65 + i)}, ${o.label}`).join(". ")}.`);
+      }
+    } else if (activeGame === "duel" && duelSession?.questions?.[duelQIdx]) {
+      const q = duelSession.questions[duelQIdx];
+      parts.push(`Duel Biblique, question ${duelQIdx + 1}. ${q.prompt}`);
+      if (Array.isArray(q.options)) {
+        parts.push(`Propositions : ${q.options.map((o, i) => `Option ${String.fromCharCode(65 + i)}, ${o.label}`).join(". ")}.`);
+      }
+    } else if (activeGame === "characters" && currentCharacter) {
+      const q = currentCharacter.questions?.[charQuizIdx];
+      parts.push(`${currentCharacter.nom}, ${currentCharacter.titre}. ${currentCharacter.histoire}`);
+      if (q) {
+        parts.push(`Question : ${q.q}. Propositions : ${(q.options || []).map((o, i) => `Option ${String.fromCharCode(65 + i)}, ${o}`).join(". ")}.`);
+      }
+    } else if (gameStageRef.current) {
+      const bodyText = Array.from(gameStageRef.current.querySelectorAll("h3, h4, p, .option-btn, .truth-quote-text"))
+        .map((el) => el.textContent?.trim())
+        .filter((t) => t && t.length > 1)
+        .slice(0, 12)
+        .join(". ");
+      if (bodyText) parts.push(bodyText);
+    }
+
+    const speechText = parts.join(" ").trim();
+    if (!speechText) {
+      onToast?.("🔊 Aucun texte à lire sur cet écran.");
+      return;
+    }
+    const ok = speakFrench(speechText, {
+      force: true,
+      onStart: () => setGameAudioPlaying(true),
+      onEnd: () => setGameAudioPlaying(false)
+    });
+    if (!ok) {
+      setGameAudioPlaying(false);
+      onToast?.("🔊 Synthèse vocale indisponible sur cet appareil.");
+    }
+  };
+
   return (
-    <div className="card v2-game-stage fade-in">
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 10, marginBottom: 16 }}>
+    <div ref={gameStageRef} className="card v2-game-stage fade-in">
+      <div className="v2-game-stage-topbar">
         <button
+          type="button"
           className="btn secondary small"
           onClick={() => {
+            stopSpeech();
+            setGameAudioPlaying(false);
             setActiveGame("hub");
             onActiveGameChange?.("hub");
           }}
         >
           ← Tous les jeux
         </button>
-        <span className="badge">
-          {GAMES_CATALOG.find((g) => g.id === activeGame)?.icone}{" "}
-          {GAMES_CATALOG.find((g) => g.id === activeGame)?.titre}
-        </span>
+        <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+          <button
+            type="button"
+            className={`exercise-audio-btn ${gameAudioPlaying ? "playing" : ""}`}
+            onClick={handleReadActiveGameAudio}
+            aria-label={gameAudioPlaying ? "Arrêter la lecture vocale" : "Écouter la question et les propositions"}
+            title="Écouter la question et les propositions à haute voix"
+          >
+            {gameAudioPlaying ? "⏹️ Stop audio" : "🔊 Écouter"}
+          </button>
+          <span className="badge">
+            {GAMES_CATALOG.find((g) => g.id === activeGame)?.icone}{" "}
+            {GAMES_CATALOG.find((g) => g.id === activeGame)?.titre}
+          </span>
+        </div>
       </div>
 
       {/* JEU 1 : VERSET MYSTÈRE */}

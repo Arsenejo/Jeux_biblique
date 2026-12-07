@@ -41,93 +41,98 @@ export default function HomeDashboardV2({
   const globalPct = Math.min(100, Math.round((completedStages.length / Math.max(1, totalStages)) * 100));
 
   return (
-    <div className="v2-home-dashboard fade-in" style={{ marginBottom: 18 }}>
-      {/* Bannière d'accueil personnalisée V2.0 */}
-      <div className="card v2-welcome-card">
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", flexWrap: "wrap", gap: 14 }}>
-          <div>
+    <div className="v2-home-dashboard fade-in" style={{ marginBottom: 14 }}>
+      {/* Synthèse rapide & accès directs sans encombrement */}
+      <div className="card v2-welcome-card v2-welcome-compact">
+        <div className="v2-welcome-top">
+          <div className="v2-welcome-identity">
             <span className="pill">{titleInfo.current.icone} {titleInfo.current.nom}</span>
-            <h2 style={{ margin: "8px 0 4px" }}>Shalom {pelerinName} — Ton Pèlerinage V2.0</h2>
-            <p className="muted" style={{ margin: 0, fontSize: 13 }}>
-              DÉCOUVRIR · COMPRENDRE · MÉMORISER · PRATIQUER · PARTAGER — Progression générale : {globalPct}% ({completedStages.length}/{totalStages} étapes)
-            </p>
-            {titleInfo.next && (
-              <p className="muted" style={{ margin: "6px 0 0", fontSize: 12 }}>
-                Prochain rang : {titleInfo.next.icone} <strong>{titleInfo.next.nom}</strong> ({titleInfo.next.minXp} XP · {titleInfo.next.minStages} étapes · {titleInfo.next.minMemorized} versets maîtrisés)
-              </p>
-            )}
+            <span className="v2-global-progress-chip">
+              Progression : <strong>{globalPct}%</strong> ({completedStages.length}/{totalStages})
+            </span>
           </div>
-          <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+          <div className="v2-welcome-actions">
             {nextStage && (
-              <button className="btn primary" onClick={() => onResumeStage?.(nextStage)}>
-                🗺️ Continuer : {nextStage.titre}
+              <button type="button" className="btn primary small" onClick={() => onResumeStage?.(nextStage)}>
+                🗺️ Continuer
               </button>
             )}
-            <button className="btn secondary" onClick={() => onNavigate?.("Jeux")}>
-              🎮 17 Jeux Bibliques <span className="home-new-pill">8 Nouveaux</span>
+            <button type="button" className="btn secondary small" onClick={() => onNavigate?.("Jeux")}>
+              🎮 17 Jeux
             </button>
             {dailyChallengeEnabled && !todayChallengeDone && (
-              <button className="btn secondary" onClick={() => onNavigate?.("Jeux")}>
+              <button type="button" className="btn secondary small" onClick={() => onNavigate?.("Jeux")}>
                 ☀️ Défi du Jour
               </button>
             )}
           </div>
         </div>
+        <div className="v2-progress-bar-thin" aria-label={`Progression générale ${globalPct}%`}>
+          <div style={{ width: `${globalPct}%` }} />
+        </div>
+        {titleInfo.next && (
+          <p className="muted v2-next-rank-line">
+            Prochain rang : {titleInfo.next.icone} <strong>{titleInfo.next.nom}</strong> ({titleInfo.next.minXp} XP · {titleInfo.next.minStages} étapes)
+          </p>
+        )}
       </div>
 
-      {/* Grille Synthèse Quotidienne */}
+      {/* Grille Synthèse Quotidienne épurée */}
       <div className="v2-dashboard-grid">
         <div className="card v2-mini-panel">
-          <h4 style={{ marginTop: 0 }}>🎯 Missions & Engagements</h4>
-          <div style={{ display: "grid", gap: 6 }}>
+          <div className="v2-panel-head">
+            <h4 style={{ margin: 0 }}>🎯 Missions du jour</h4>
+            <span className="muted" style={{ fontSize: 11.5 }}>
+              {missions.filter((m) => m.done).length}/{missions.length} faites
+            </span>
+          </div>
+          <div className="v2-missions-list">
             {missions.map((m) => (
-              <div key={m.id} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 6, fontSize: 13, padding: "6px 8px", borderRadius: 8, background: m.done ? "rgba(16,185,129,0.12)" : "rgba(148,163,184,0.1)" }}>
-                <span>{m.done ? "✅" : m.icone} {m.titre}</span>
-                <span className="badge" style={{ fontSize: 11 }}>{m.rewardLabel}</span>
+              <div key={m.id} className={`v2-mission-row ${m.done ? "is-done" : ""}`}>
+                <span className="v2-mission-title">{m.done ? "✅" : m.icone} {m.titre}</span>
+                <span className="badge v2-mission-reward">{m.rewardLabel}</span>
               </div>
             ))}
           </div>
         </div>
 
         <div className="card v2-mini-panel">
-          <h4 style={{ marginTop: 0 }}>🌱 Versets & Récompenses</h4>
-          <p style={{ fontSize: 13, margin: "0 0 8px" }}>
-            Série active : <strong>{streak} jour(s) 🔥</strong> · Versets à réviser : <strong>{dueMemorizationCount}</strong>
-          </p>
-          <p style={{ fontSize: 13, margin: "0 0 10px" }}>
-            Collections débloquées : <strong>{unlockedCollections} / {collections.length}</strong>
-          </p>
-          <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-            <button className="btn small primary" onClick={onOpenMemorization}>
+          <h4 style={{ margin: "0 0 8px" }}>🌱 Versets &amp; Communauté</h4>
+          <div className="v2-quick-kpis">
+            <span>🔥 <strong>{streak} j</strong></span>
+            <span>🌱 <strong>{dueMemorizationCount}</strong> à réviser</span>
+            <span>🏆 <strong>{unlockedCollections}/{collections.length}</strong> collections</span>
+          </div>
+          <div className="v2-panel-actions">
+            <button type="button" className="btn small primary" onClick={onOpenMemorization}>
               🌱 Mes Versets ({dueMemorizationCount})
             </button>
-            <button className="btn small secondary" onClick={() => onNavigate?.("Fraternité")}>
-              ⛪ Communauté & Groupes
+            <button type="button" className="btn small secondary" onClick={() => onNavigate?.("Fraternité")}>
+              ⛪ Groupes
             </button>
-            <button className="btn small secondary" onClick={() => onNavigate?.("Profil")}>
-              🏆 Collections ({unlockedCollections})
+            <button type="button" className="btn small secondary" onClick={() => onNavigate?.("Profil")}>
+              🏆 Profil
             </button>
           </div>
         </div>
       </div>
 
       {weeklySpiritual && weeklySpiritual.versetRef && (
-        <div className="callout" style={{ marginTop: 12 }}>
-          <strong>✨ Mot d'ordre de la semaine ({weeklySpiritual.versetRef}) :</strong> « {weeklySpiritual.versetTexte} » — {weeklySpiritual.objectifSemaine}
+        <div className="callout" style={{ marginTop: 10 }}>
+          <strong>✨ Semaine ({weeklySpiritual.versetRef}) :</strong> « {weeklySpiritual.versetTexte} »
         </div>
       )}
 
       {announcements.length > 0 && (
-        <div className="callout" style={{ marginTop: 12 }}>
-          <strong>📢 Annonce de l'Église ({announcements[0].auteur}) :</strong> {announcements[0].titre} — {announcements[0].texte}
+        <div className="callout" style={{ marginTop: 10 }}>
+          <strong>📢 {announcements[0].titre}</strong> — {announcements[0].texte}
         </div>
       )}
 
       {Array.isArray(campaigns) && campaigns.length > 0 && (
-        <div className="callout" style={{ marginTop: 12, borderColor: "#f59e0b" }}>
-          <strong>🎯 Campagne biblique en cours : {campaigns[0].titre}</strong>{" "}
+        <div className="callout" style={{ marginTop: 10, borderColor: "#f59e0b" }}>
+          <strong>🎯 Campagne : {campaigns[0].titre}</strong>{" "}
           <span className="pill" style={{ marginLeft: 4 }}>{campaigns[0].livreCible}</span>
-          {campaigns[0].description && <p style={{ margin: "6px 0 0", fontSize: 13 }}>{campaigns[0].description}</p>}
         </div>
       )}
     </div>

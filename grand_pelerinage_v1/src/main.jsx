@@ -57,7 +57,17 @@ import {
 } from "./services/firebase";
 import { reconcilePelerinData, migratePelerinProfileV2 } from "./services/dataReconciliation";
 import { sendProgressSummaryEmail } from "./services/brevoMailer";
-import { awardStageCompletion, clampScore, dueLeitnerCards, motionAllowed, reviewLeitnerCard, updateDailyStreak } from "./services/progression";
+import {
+  HELPER_COSTS,
+  awardStageCompletion,
+  clampScore,
+  computeStageReward,
+  dueLeitnerCards,
+  motionAllowed,
+  reviewLeitnerCard,
+  spendPearls,
+  updateDailyStreak
+} from "./services/progression";
 import { createMemorizationCard, getMemorizationDashboardStats } from "./services/memorizationEngine";
 import { getEpochChests } from "./services/gamificationEngine";
 import {
@@ -125,6 +135,7 @@ import {
 import {
   playSpeech,
   stopSpeech,
+  buildExerciseSpeechText,
   triggerHaptic,
   playDivineChime,
   playPeaceTone,
@@ -274,8 +285,15 @@ function App() {
   const [timerRunning, setTimerRunning] = useState(false);
   const [contemplativeMode, setContemplativeMode] = useState(false);
 
-  // Recommandation & Conseil de recherche biblique
+  // Recommandation, Aides par Perles & Précision / Audio Exercice
   const [showStudyHint, setShowStudyHint] = useState(false);
+  const [hintUnlocked, setHintUnlocked] = useState(false);
+  const [wrongAttempts, setWrongAttempts] = useState(0);
+  const [eliminatedQcmIndices, setEliminatedQcmIndices] = useState([]);
+  const [eliminatedClozeOptions, setEliminatedClozeOptions] = useState([]);
+  const [eliminatedSpeakers, setEliminatedSpeakers] = useState([]);
+  const [usedRevealSolution, setUsedRevealSolution] = useState(false);
+  const [exerciseAudioPlaying, setExerciseAudioPlaying] = useState(false);
 
   // Modal d'invitation et partage de score
   const [inviteModalOpen, setInviteModalOpen] = useState(false);
@@ -1349,6 +1367,229 @@ function App() {
     });
   };
 
+  const handleReadExerciseAudio = useCallback(() => {
+    if (exerciseAudioPlaying) {
+      stopSpeech();
+      setExerciseAudioPlaying(false);
+      return;
+    }
+    const text = buildExerciseSpeechText(currentStage, {
+      qcmOptions: shuffledQcmOptions,
+      clozeOptions: shuffledClozeOptions,
+      bankWords: shuffledBankWords,
+      whosaidSpeakers: shuffledWhosaidSpeakers,
+      pairsRight: shuffledPairsRight
+    });
+    const ok = playSpeech(
+      text,
+      () => setExerciseAudioPlaying(true),
+      () => setExerciseAudioPlaying(false),
+      { force: true }
+    );
+    if (!ok) {
+      setExerciseAudioPlaying(false);
+      notify("🔊 Synthèse vocale indisponible sur cet appareil.");
+    }
+  }, [
+    exerciseAudioPlaying,
+    currentStage,
+    shuffledQcmOptions,
+    shuffledClozeOptions,
+    shuffledBankWords,
+    shuffledWhosaidSpeakers,
+    shuffledPairsRight,
+    notify
+  ]);
+
+  useEffect(() => {
+    if (tab !== "Exercice") {
+      setExerciseAudioPlaying(false);
+      return;
+    }
+    if (!accessibilityPrefs?.autoReadQuestions || accessibilityPrefs?.soundEnabled === false) return;
+    const text = buildExerciseSpeechText(currentStage, {
+      qcmOptions: shuffledQcmOptions,
+      clozeOptions: shuffledClozeOptions,
+      bankWords: shuffledBankWords,
+      whosaidSpeakers: shuffledWhosaidSpeakers,
+      pairsRight: shuffledPairsRight
+    });
+    if (!text) return;
+    const ok = playSpeech(
+      text,
+      () => setExerciseAudioPlaying(true),
+      () => setExerciseAudioPlaying(false)
+    );
+    if (!ok) setExerciseAudioPlaying(false);
+    return () => {
+      stopSpeech();
+      setExerciseAudioPlaying(false);
+    };
+  }, [
+    tab,
+    currentStage?.id,
+    accessibilityPrefs?.autoReadQuestions,
+    accessibilityPrefs?.soundEnabled,
+    shuffledQcmOptions,
+    shuffledClozeOptions,
+    shuffledBankWords,
+    shuffledWhosaidSpeakers,
+    shuffledPairsRight
+  ]);
+
+  // Aides bibliques payées en Perles (💎)
+  const handleUnlockStudyHint = () => {
+    if (hintUnlocked) {
+      setShowStudyHint((prev) => !prev);
+      return;
+    }
+    const res = spendPearls(saved, HELPER_COSTS.hint);
+    if (!res.ok) {
+      notify(res.error);
+      return;
+    }
+    setSaved(res.saved);
+    setHintUnlocked(true);
+    setShowStudyHint(true);
+    playPeaceTone();
+    notify(`💡 Conseil biblique débloqué (-${HELPER_COSTS.hint} 💎 · reste ${res.remainingPearls} 💎)`);
+  };
+
+  const handleUsePartialHelper = () => {
+    if (exerciseWon) return;
+    const res = spendPearls(saved, HELPER_COSTS.partial);
+    if (!res.ok) {
+      notify(res.error);
+      return;
+    }
+
+    if (currentStage.type === "order") {
+      const correct = currentStage.motsCorrects || [];
+      const nextWrongSlot = correct.findIndex((word, idx) => placedWords[idx] !== word);
+      if (nextWrongSlot === -1) {
+        notify("Tous les mots sont déjà bien placés ! Clique sur Vérifier ✨");
+        return;
+      }
+      const targetWord = correct[nextWrongSlot];
+      const nextPlaced = [...placedWords];
+      const existingIdx = nextPlaced.indexOf(targetWord);
+      if (existingIdx !== -1) nextPlaced[existingIdx] = undefined;
+      nextPlaced[nextWrongSlot] = targetWord;
+      setSaved(res.saved);
+      setPlacedWords(nextPlaced);
+      setExerciseFeedback("");
+      playPairSuccessChime();
+      notify(`✨ Mot n°${nextWrongSlot + 1} placé au bon endroit (-${HELPER_COSTS.partial} 💎)`);
+      return;
+    }
+
+    if (currentStage.type === "qcm") {
+      const opts = shuffledQcmOptions.length > 0 ? shuffledQcmOptions : (currentStage.options || []);
+      const wrongAvailable = opts
+        .map((o, i) => ({ o, i }))
+        .filter(({ o, i }) => !o.correct && !eliminatedQcmIndices.includes(i));
+      if (wrongAvailable.length === 0) {
+        notify("Les faux choix sont déjà écartés !");
+        return;
+      }
+      const toRemove = wrongAvailable.slice(0, 2).map((x) => x.i);
+      setSaved(res.saved);
+      setEliminatedQcmIndices((prev) => [...prev, ...toRemove]);
+      if (toRemove.includes(selectedQcmIndex)) setSelectedQcmIndex(null);
+      playPairSuccessChime();
+      notify(`✨ ${toRemove.length} faux choix écarté(s) (-${HELPER_COSTS.partial} 💎)`);
+      return;
+    }
+
+    if (currentStage.type === "cloze") {
+      const opts = shuffledClozeOptions.length > 0 ? shuffledClozeOptions : (currentStage.options || []);
+      const wrongAvailable = opts.filter((o) => o !== currentStage.motCorrect && !eliminatedClozeOptions.includes(o));
+      if (wrongAvailable.length === 0) {
+        notify("Il ne reste que la bonne réponse !");
+        return;
+      }
+      const toRemove = wrongAvailable.slice(0, 2);
+      setSaved(res.saved);
+      setEliminatedClozeOptions((prev) => [...prev, ...toRemove]);
+      if (toRemove.includes(selectedCloze)) setSelectedCloze("");
+      playPairSuccessChime();
+      notify(`✨ ${toRemove.length} mot(s) intrus retiré(s) (-${HELPER_COSTS.partial} 💎)`);
+      return;
+    }
+
+    if (currentStage.type === "pairs") {
+      const pairs = currentStage.pairs || [];
+      const nextUnmatched = pairs.findIndex((_, idx) => !pairsMatched.includes(idx));
+      if (nextUnmatched === -1) {
+        notify("Toutes les paires sont déjà reliées !");
+        return;
+      }
+      setSaved(res.saved);
+      setPairsMatched((prev) => [...prev, nextUnmatched]);
+      setPairsSelected([]);
+      playPairSuccessChime();
+      notify(`✨ Une paire biblique reliée automatiquement (-${HELPER_COSTS.partial} 💎)`);
+      return;
+    }
+
+    if (currentStage.type === "whosaid") {
+      const speakers = shuffledWhosaidSpeakers.length > 0 ? shuffledWhosaidSpeakers : (currentStage.speakers || []);
+      const wrongAvailable = speakers
+        .map((sp) => (typeof sp === "string" ? sp : sp.nom))
+        .filter((name) => name !== currentStage.correctSpeaker && !eliminatedSpeakers.includes(name));
+      if (wrongAvailable.length === 0) {
+        notify("Il ne reste que le bon personnage !");
+        return;
+      }
+      const toRemove = wrongAvailable.slice(0, 2);
+      setSaved(res.saved);
+      setEliminatedSpeakers((prev) => [...prev, ...toRemove]);
+      if (toRemove.includes(whosaidSelected)) setWhosaidSelected(null);
+      playPairSuccessChime();
+      notify(`✨ ${toRemove.length} piste(s) écartée(s) (-${HELPER_COSTS.partial} 💎)`);
+      return;
+    }
+
+    if (currentStage.type === "truefalse") {
+      setSaved(res.saved);
+      setHintUnlocked(true);
+      setShowStudyHint(true);
+      playPairSuccessChime();
+      notify(`✨ Indice décisif : la réponse commence par « ${currentStage.isTrue ? "V…" : "F…"} » (-${HELPER_COSTS.partial} 💎)`);
+    }
+  };
+
+  const handleRevealFullSolution = () => {
+    if (exerciseWon) return;
+    const res = spendPearls(saved, HELPER_COSTS.reveal);
+    if (!res.ok) {
+      notify(res.error);
+      return;
+    }
+    setSaved(res.saved);
+    setUsedRevealSolution(true);
+    setExerciseFeedback("");
+
+    if (currentStage.type === "order") {
+      setPlacedWords([...(currentStage.motsCorrects || [])]);
+    } else if (currentStage.type === "qcm") {
+      const opts = shuffledQcmOptions.length > 0 ? shuffledQcmOptions : (currentStage.options || []);
+      const idx = opts.findIndex((o) => o.correct);
+      if (idx >= 0) setSelectedQcmIndex(idx);
+    } else if (currentStage.type === "cloze") {
+      setSelectedCloze(currentStage.motCorrect || "");
+    } else if (currentStage.type === "pairs") {
+      setPairsMatched((currentStage.pairs || []).map((_, i) => i));
+      setPairsSelected([]);
+    } else if (currentStage.type === "truefalse") {
+      setTfAnswer(Boolean(currentStage.isTrue));
+    } else if (currentStage.type === "whosaid") {
+      setWhosaidSelected(currentStage.correctSpeaker || "");
+    }
+    playPeaceTone();
+    notify(`🔑 Bonne réponse placée (-${HELPER_COSTS.reveal} 💎). Clique sur « Vérifier ma réponse » pour valider !`);
+  };
+
   const validateExercise = () => {
     let isSuccess = false;
 
@@ -1396,17 +1637,29 @@ function App() {
     if (isSuccess) {
       setTimerRunning(false);
       setExerciseWon(true);
-      const reward = awardStageCompletion(saved, currentStage, Date.now(), selectedEpochId);
+      const reward = awardStageCompletion(saved, currentStage, Date.now(), selectedEpochId, {
+        wrongAttempts,
+        timeLeft,
+        timeLimit: currentStage.tempsLimite || null,
+        contemplativeMode,
+        usedReveal: usedRevealSolution
+      });
       playDivineChime();
       if (motionAllowed()) {
         triggerHaptic([20, 60, 20]);
         setConfettiActive(true);
       }
-      setExerciseFeedback(
-        reward.alreadyDone
-          ? "Cette étape est déjà accomplie. Tu peux la méditer à nouveau, sans nouveau point."
-          : "Bravo ! Ton cœur accueille la Parole avec joie ✨"
-      );
+      if (reward.alreadyDone) {
+        setExerciseFeedback("Cette étape est déjà accomplie. Tu peux la méditer à nouveau, sans nouveau point.");
+      } else {
+        const bd = reward.breakdown;
+        const speedTag = bd?.speedBonusXp > 0 ? " · ⚡ Bonus rapidité !" : "";
+        const errTag = wrongAttempts > 0 ? ` · ${wrongAttempts} essai(s) avant succès` : "";
+        const revealTag = usedRevealSolution ? " · Solution révélée" : "";
+        setExerciseFeedback(
+          `Bravo ! +${reward.gainedXp} XP${reward.gainedPearls > 0 ? ` · +${reward.gainedPearls} 💎` : ""}${speedTag}${errTag}${revealTag} ✨`
+        );
+      }
 
       const prevLeague = getCurrentLeague(saved.xp || 0).league;
       const newLeague = getCurrentLeague(reward.saved.xp || 0).league;
@@ -1419,19 +1672,26 @@ function App() {
 
       setSaved(reward.saved);
     } else {
+      const nextWrong = wrongAttempts + 1;
+      setWrongAttempts(nextWrong);
       triggerHaptic([40, 20]);
       playErrorGentleTone();
+
+      const retryHint =
+        currentStage.tempsLimite && !contemplativeMode && timeLeft > 0
+          ? ` Tu peux aussitôt tenter une autre réponse (${nextWrong} erreur — récompense ajustée).`
+          : ` Essaie une autre réponse (${nextWrong} erreur — récompense ajustée).`;
 
       // Retour pédagogique spécifique pour Vrai/Faux
       if (currentStage.type === "truefalse") {
         const feedbackDetail = tfAnswer ? currentStage.explicationVrai : currentStage.explicationFaux;
         if (feedbackDetail) {
-          setExerciseFeedback(`Pas tout à fait. ${feedbackDetail} 🌿`);
+          setExerciseFeedback(`Pas tout à fait. ${feedbackDetail}${retryHint}`);
         } else {
-          setExerciseFeedback("Ce n'est pas tout à fait cela. Médite l'indice et réessaie 🌿");
+          setExerciseFeedback(`Ce n'est pas tout à fait cela.${retryHint}`);
         }
       } else if (currentStage.type === "whosaid") {
-        setExerciseFeedback(`Ce n'était pas ${whosaidSelected}. Relis bien la citation et laisse parler l'Esprit 🌿`);
+        setExerciseFeedback(`Ce n'était pas ${whosaidSelected}.${retryHint}`);
       } else if (currentStage.coutVie) {
         setLampes((prev) => {
           const nextLampes = Math.max(0, prev - 1);
@@ -1440,9 +1700,9 @@ function App() {
           }
           return nextLampes;
         });
-        setExerciseFeedback("Presque ! Une de tes lampes s'est éteinte 🪔. Prends un temps de calme pour consulter l'indice biblique 🌿");
+        setExerciseFeedback(`Presque ! Une lampe s'est éteinte 🪔.${retryHint}`);
       } else {
-        setExerciseFeedback("Presque ! Prends un instant pour relire avec calme 🌿");
+        setExerciseFeedback(`Presque !${retryHint}`);
       }
     }
   };
@@ -1455,12 +1715,20 @@ function App() {
       !("nativeEvent" in stageOverride) &&
       ("id" in stageOverride || "tempsLimite" in stageOverride);
     const targetStage = isStageObject ? stageOverride : currentStage;
+    stopSpeech();
+    setExerciseAudioPlaying(false);
     setPlacedWords([]);
     setSelectedQcmIndex(null);
     setSelectedCloze("");
     setExerciseFeedback("");
     setExerciseWon(false);
     setShowStudyHint(false);
+    setHintUnlocked(false);
+    setWrongAttempts(0);
+    setEliminatedQcmIndices([]);
+    setEliminatedClozeOptions([]);
+    setEliminatedSpeakers([]);
+    setUsedRevealSolution(false);
     setDraggedItem(null);
     setDragOverSlotIndex(null);
     setDragOverBank(false);
@@ -2122,8 +2390,10 @@ function App() {
     );
   }
 
+  const isViewportLockedGame = tab === "Exercice" || (tab === "Jeux" && activeGameId !== "hub");
+
   return (
-    <div className={`app-shell ${sidebarCollapsed ? "sidebar-collapsed" : ""}`}>
+    <div className={`app-shell ${sidebarCollapsed ? "sidebar-collapsed" : ""} ${isViewportLockedGame ? "viewport-locked-game" : ""}`}>
       <a href="#main-content" className="skip-link">Aller au contenu principal</a>
       <ConfettiCanvas active={confettiActive} onComplete={handleConfettiComplete} />
 
@@ -2582,7 +2852,10 @@ function App() {
                       <div className="league-progress-track">
                         <div
                           className="league-progress-fill"
-                          style={{ width: `${progress}%`, background: `linear-gradient(90deg, ${league.color}, #f59e0b)` }}
+                          style={{
+                            width: `${Math.min(100, Math.max(0, Number(progress) || 0))}%`,
+                            background: `linear-gradient(90deg, ${league.color}, #f59e0b)`
+                          }}
                         />
                       </div>
                       <div className="league-xp-status">
@@ -3254,13 +3527,58 @@ function App() {
                       <button
                         type="button"
                         className={`study-hint-toggle compact ${showStudyHint ? "open" : ""}`}
-                        onClick={() => setShowStudyHint((prev) => !prev)}
+                        onClick={handleUnlockStudyHint}
+                        title={hintUnlocked ? "Afficher ou masquer le conseil biblique" : `Débloquer le conseil biblique pour ${HELPER_COSTS.hint} Perle`}
                       >
-                        <Lightbulb size={15} />
-                        <span>{showStudyHint ? "Masquer l'indice" : "Conseil biblique"}</span>
-                        {currentStage.subtile && <span className="subtile-badge-inline">Utile</span>}
+                        <Lightbulb size={14} aria-hidden="true" />
+                        <span>
+                          {showStudyHint
+                            ? "Masquer l'indice"
+                            : hintUnlocked
+                              ? "Conseil biblique"
+                              : `Conseil (${HELPER_COSTS.hint}💎)`}
+                        </span>
                       </button>
                     )}
+
+                    {!exerciseWon && (
+                      <>
+                        <button
+                          type="button"
+                          className="helper-pearl-btn"
+                          onClick={handleUsePartialHelper}
+                          title={`Utiliser ${HELPER_COSTS.partial} Perles : placer un mot / écarter 2 faux choix / relier 1 paire`}
+                        >
+                          <Sparkles size={13} aria-hidden="true" />
+                          <span>
+                            {currentStage.type === "order"
+                              ? `Placer 1 mot (${HELPER_COSTS.partial}💎)`
+                              : currentStage.type === "pairs"
+                                ? `1 paire (${HELPER_COSTS.partial}💎)`
+                                : `50/50 (${HELPER_COSTS.partial}💎)`}
+                          </span>
+                        </button>
+                        <button
+                          type="button"
+                          className="helper-pearl-btn reveal"
+                          onClick={handleRevealFullSolution}
+                          title={`Utiliser ${HELPER_COSTS.reveal} Perles pour révéler la bonne réponse complète`}
+                        >
+                          <span>🔑 Solution ({HELPER_COSTS.reveal}💎)</span>
+                        </button>
+                      </>
+                    )}
+
+                    <button
+                      type="button"
+                      className={`exercise-audio-btn ${exerciseAudioPlaying ? "playing" : ""}`}
+                      onClick={handleReadExerciseAudio}
+                      aria-label={exerciseAudioPlaying ? "Arrêter la lecture vocale" : "Écouter la question et les propositions"}
+                      title="Écouter la question et toutes les propositions de réponse"
+                    >
+                      {exerciseAudioPlaying ? <VolumeX size={14} aria-hidden="true" /> : <Volume2 size={14} aria-hidden="true" />}
+                      <span>{exerciseAudioPlaying ? "Stop" : "Écouter"}</span>
+                    </button>
                   </div>
                 </div>
 
@@ -3381,25 +3699,44 @@ function App() {
                   </>
                 )}
 
-                {/* FORMAT 2 : QCM ILLUSTRE BIENVEILLANT (OPTIONS ALÉATOIRES) */}
+                {/* FORMAT 2 : QCM ILLUSTRE BIENVEILLANT (OPTIONS ALÉATOIRES + AUDIO INDIVIDUEL + 50/50) */}
                 {currentStage.type === "qcm" && (
                   <div className="qcm-grid">
-                    {(shuffledQcmOptions.length > 0 ? shuffledQcmOptions : currentStage.options).map((opt, idx) => (
-                      <button
-                        key={idx}
-                        type="button"
-                        className={`qcm-option ${selectedQcmIndex === idx ? "selected" : ""}`}
-                        aria-pressed={selectedQcmIndex === idx}
-                        disabled={exerciseWon}
-                        onClick={() => {
-                          clearNonWinningFeedback();
-                          setSelectedQcmIndex(idx);
-                        }}
-                      >
-                        <span className="qcm-bullet">{String.fromCharCode(65 + idx)}</span>
-                        <span>{opt.text}</span>
-                      </button>
-                    ))}
+                    {(shuffledQcmOptions.length > 0 ? shuffledQcmOptions : currentStage.options).map((opt, idx) => {
+                      const isEliminated = eliminatedQcmIndices.includes(idx);
+                      const letter = String.fromCharCode(65 + idx);
+                      return (
+                        <div key={idx} className={`qcm-option-wrap ${isEliminated ? "is-eliminated" : ""}`}>
+                          <button
+                            type="button"
+                            className={`qcm-option ${selectedQcmIndex === idx ? "selected" : ""}`}
+                            aria-pressed={selectedQcmIndex === idx}
+                            disabled={exerciseWon || isEliminated}
+                            onClick={() => {
+                              clearNonWinningFeedback();
+                              setSelectedQcmIndex(idx);
+                            }}
+                          >
+                            <span className="qcm-bullet">{letter}</span>
+                            <span>{opt.text}</span>
+                          </button>
+                          {!isEliminated && (
+                            <button
+                              type="button"
+                              className="option-audio-mini"
+                              aria-label={`Écouter l'option ${letter}`}
+                              title={`Écouter l'option ${letter}`}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                playSpeech(`Option ${letter} : ${opt.text}`, null, null, { force: true });
+                              }}
+                            >
+                              <Volume2 size={13} aria-hidden="true" />
+                            </button>
+                          )}
+                        </div>
+                      );
+                    })}
                   </div>
                 )}
 
@@ -3413,21 +3750,24 @@ function App() {
                     </div>
 
                     <div className="word-bank">
-                      {(shuffledClozeOptions.length > 0 ? shuffledClozeOptions : currentStage.options).map((opt) => (
-                        <button
-                          key={opt}
-                          type="button"
-                          className={`word-tile ${selectedCloze === opt ? "used" : ""}`}
-                          aria-pressed={selectedCloze === opt}
-                          disabled={exerciseWon}
-                          onClick={() => {
-                            clearNonWinningFeedback();
-                            setSelectedCloze(opt);
-                          }}
-                        >
-                          {opt}
-                        </button>
-                      ))}
+                      {(shuffledClozeOptions.length > 0 ? shuffledClozeOptions : currentStage.options).map((opt) => {
+                        const isEliminated = eliminatedClozeOptions.includes(opt);
+                        return (
+                          <button
+                            key={opt}
+                            type="button"
+                            className={`word-tile ${selectedCloze === opt ? "used" : ""} ${isEliminated ? "is-eliminated" : ""}`}
+                            aria-pressed={selectedCloze === opt}
+                            disabled={exerciseWon || isEliminated}
+                            onClick={() => {
+                              clearNonWinningFeedback();
+                              setSelectedCloze(opt);
+                            }}
+                          >
+                            {opt}
+                          </button>
+                        );
+                      })}
                     </div>
                   </>
                 )}
@@ -3551,13 +3891,14 @@ function App() {
                         const spRole = typeof sp === "string" ? "Personnage biblique" : (sp.role || "Personnage biblique");
                         const spAvatar = typeof sp === "string" ? "📜" : (sp.avatar || "👤");
                         const isSelected = whosaidSelected === spName;
+                        const isEliminated = eliminatedSpeakers.includes(spName);
                         return (
                           <button
                             key={idx}
                             type="button"
-                            className={`whosaid-speaker-card ${isSelected ? "selected" : ""}`}
+                            className={`whosaid-speaker-card ${isSelected ? "selected" : ""} ${isEliminated ? "is-eliminated" : ""}`}
                             aria-pressed={isSelected}
-                            disabled={exerciseWon}
+                            disabled={exerciseWon || isEliminated}
                             onClick={() => {
                               clearNonWinningFeedback();
                               setWhosaidSelected(spName);
@@ -4453,10 +4794,12 @@ function App() {
 
         </main>
 
-        <footer className="footer">
-          <span>✦ Le Grand Pèlerinage de la Bible · Propriété de l'Église Évangélique Assemblée de la Grâce (Issia, Côte d'Ivoire)</span>
-          <span>Basé sur la version Louis Segond 1910 · Un voyage vivant au cœur de la Parole.</span>
-        </footer>
+        {!isViewportLockedGame && (
+          <footer className="footer">
+            <span>✦ Le Grand Pèlerinage de la Bible · Propriété de l'Église Évangélique Assemblée de la Grâce (Issia, Côte d'Ivoire)</span>
+            <span>Basé sur la version Louis Segond 1910 · Un voyage vivant au cœur de la Parole.</span>
+          </footer>
+        )}
       </div>
 
       {/* BOTTOM NAVIGATION BAR MOBILE (< 800px) */}
@@ -4789,6 +5132,16 @@ function App() {
                     <small>Perles de vie</small>
                     <b>{pearls} perles</b>
                   </div>
+                </div>
+              </div>
+
+              <div className="callout" style={{ marginBottom: 12, fontSize: 12.5, lineHeight: 1.5 }}>
+                <strong>💎 À quoi servent tes Perles de vie ?</strong>
+                <div style={{ marginTop: 4 }}>
+                  • <strong>{HELPER_COSTS.hint} 💎</strong> : Débloquer le <em>Conseil biblique</em> dans une étape<br />
+                  • <strong>{HELPER_COSTS.partial} 💎</strong> : <em>Coup de pouce</em> (placer 1 mot au bon endroit, écarter 2 faux choix ou relier 1 paire)<br />
+                  • <strong>{HELPER_COSTS.reveal} 💎</strong> : Révéler la <em>bonne réponse complète</em> (ou le bon ordre)<br />
+                  • <strong>15 💎</strong> : Rallumer une lampe de foi ci-dessous
                 </div>
               </div>
 

@@ -1,7 +1,8 @@
 import React, { useState, useEffect, useMemo } from "react";
-import { X, Flame, Zap, Award, Sparkles, ArrowRight, RotateCcw, CheckCircle, AlertCircle, ShieldCheck } from "lucide-react";
+import { X, Flame, Zap, Award, Sparkles, ArrowRight, RotateCcw, CheckCircle, AlertCircle, ShieldCheck, Volume2, VolumeX } from "lucide-react";
 import { generateArenaQuestion, getComboTier } from "../services/infiniteQuizEngine.js";
 import { useAccessibleModal } from "../hooks/useAccessibleModal.js";
+import { playSpeech, stopSpeech, buildExerciseSpeechText } from "../services/audioSpeech.js";
 
 export function InfiniteArenaModal({
   isOpen,
@@ -22,8 +23,11 @@ export function InfiniteArenaModal({
   const [selectedOption, setSelectedOption] = useState(null);
   const [feedback, setFeedback] = useState(null);
   const [isCashingOut, setIsCashingOut] = useState(false);
+  const [audioPlaying, setAudioPlaying] = useState(false);
   // Fermer proprement en encaissant les gains non encaissés pour ne rien perdre
   const handleClose = () => {
+    stopSpeech();
+    setAudioPlaying(false);
     if (!isCashingOut && (totalXpEarned > 0 || totalPearlsEarned > 0)) {
       onAddRewards?.({ xp: totalXpEarned, perles: totalPearlsEarned });
     }
@@ -208,6 +212,28 @@ export function InfiniteArenaModal({
                 <div className="arena-question-meta">
                   <span className="arena-type-pill">{currentQuestion.titre}</span>
                   <span className="arena-ref-pill">📖 {currentQuestion.ref}</span>
+                  <button
+                    type="button"
+                    className={`exercise-audio-btn ${audioPlaying ? "playing" : ""}`}
+                    aria-label={audioPlaying ? "Arrêter la lecture vocale" : "Écouter la question et les propositions"}
+                    onClick={() => {
+                      if (audioPlaying) {
+                        stopSpeech();
+                        setAudioPlaying(false);
+                        return;
+                      }
+                      const text = buildExerciseSpeechText(currentQuestion, {
+                        qcmOptions: currentQuestion.options || [],
+                        clozeOptions: currentQuestion.options || [],
+                        whosaidSpeakers: currentQuestion.speakers || []
+                      });
+                      const ok = playSpeech(text, () => setAudioPlaying(true), () => setAudioPlaying(false), { force: true });
+                      if (!ok) setAudioPlaying(false);
+                    }}
+                  >
+                    {audioPlaying ? <VolumeX size={14} aria-hidden="true" /> : <Volume2 size={14} aria-hidden="true" />}
+                    <span>{audioPlaying ? "Stop" : "Écouter"}</span>
+                  </button>
                 </div>
 
                 <h3 className="arena-consigne">{currentQuestion.consigne}</h3>

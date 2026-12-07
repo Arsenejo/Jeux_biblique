@@ -43,7 +43,10 @@ export const DEFAULT_ACCESSIBILITY_PREFS = {
   soundEnabled: true,
   hapticEnabled: true,
   reducedMotion: false,
-  contemplativeDefault: false
+  contemplativeDefault: false,
+  voiceURI: "", // "" = meilleure voix française automatique
+  voiceRate: 0.92, // 0.70 (posée) à 1.35 (rapide)
+  autoReadQuestions: false // lecture automatique des questions et choix (mode écoute)
 };
 
 export function loadAccessibilityPrefs() {

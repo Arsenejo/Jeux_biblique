@@ -1,6 +1,12 @@
-import React from "react";
+import React, { useEffect, useState } from "react";
 import { PEDAGOGICAL_PROFILES } from "../../services/accessibilitySettings.js";
 import { HONORARY_TITLES, getCurrentHonoraryTitle, getCollectionsStatus } from "../../services/gamificationEngine.js";
+import {
+  getAvailableFrenchVoices,
+  subscribeVoicesChanged,
+  playSpeech,
+  stopSpeech
+} from "../../services/audioSpeech.js";
 
 export default function PedagogicalAndAccessibilityCard({
   pedagogicalProfile = "explorateur",
@@ -15,6 +21,35 @@ export default function PedagogicalAndAccessibilityCard({
 }) {
   const titleInfo = getCurrentHonoraryTitle({ xp, stagesCount, memorizedCount });
   const collections = getCollectionsStatus(collectionStats);
+  const [frenchVoices, setFrenchVoices] = useState(() => getAvailableFrenchVoices());
+  const [testingVoice, setTestingVoice] = useState(false);
+
+  useEffect(() => {
+    setFrenchVoices(getAvailableFrenchVoices());
+    const unsub = subscribeVoicesChanged((list) => setFrenchVoices(list));
+    return () => {
+      unsub();
+      stopSpeech();
+    };
+  }, []);
+
+  const currentRate = Number(accessibilityPrefs?.voiceRate ?? 0.92);
+  const currentVoiceURI = accessibilityPrefs?.voiceURI || "";
+
+  const handleTestVoice = () => {
+    if (testingVoice) {
+      stopSpeech();
+      setTestingVoice(false);
+      return;
+    }
+    const ok = playSpeech(
+      "Ta parole est une lampe à mes pieds, et une lumière sur mon sentier. Psaume 119, verset 105.",
+      () => setTestingVoice(true),
+      () => setTestingVoice(false),
+      { rate: currentRate, voiceURI: currentVoiceURI, force: true }
+    );
+    if (!ok) setTestingVoice(false);
+  };
 
   return (
     <div style={{ display: "grid", gap: 16, marginTop: 16 }}>
@@ -63,13 +98,84 @@ export default function PedagogicalAndAccessibilityCard({
             </select>
           </label>
           <label style={{ display: "flex", justifyContent: "space-between", alignItems: "center", cursor: "pointer" }}>
-            <span>🔊 Effets sonores discrets & lecture audio</span>
+            <span>🔊 Effets sonores discrets &amp; lecture audio</span>
             <input
               type="checkbox"
               checked={accessibilityPrefs?.soundEnabled !== false}
               onChange={(e) => onUpdateAccessibility?.({ ...accessibilityPrefs, soundEnabled: e.target.checked })}
             />
           </label>
+
+          {/* Réglages de la voix française et de la vitesse (accessibilité non-lecteurs) */}
+          <div className="voice-settings-box">
+            <div className="voice-settings-header">
+              <strong>🎙️ Voix de lecture (Questions, Réponses &amp; Bible)</strong>
+              <button
+                type="button"
+                className={`btn small ${testingVoice ? "primary" : "secondary"}`}
+                onClick={handleTestVoice}
+              >
+                {testingVoice ? "⏹️ Arrêter le test" : "🔊 Tester la voix"}
+              </button>
+            </div>
+
+            <label className="v2-setting-row" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+              <span>Choix de la voix</span>
+              <select
+                className="v2-select"
+                aria-label="Choisir la voix de lecture française"
+                value={currentVoiceURI}
+                onChange={(e) => onUpdateAccessibility?.({ ...accessibilityPrefs, voiceURI: e.target.value })}
+                style={{ maxWidth: 260 }}
+              >
+                <option value="">✨ Meilleure voix française automatique</option>
+                {frenchVoices.map((v) => (
+                  <option key={v.voiceURI} value={v.voiceURI}>
+                    {v.name} ({v.lang})
+                  </option>
+                ))}
+              </select>
+            </label>
+
+            <label className="v2-setting-row" style={{ display: "grid", gap: 6 }}>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", fontSize: 13 }}>
+                <span>Vitesse de lecture</span>
+                <strong>
+                  {currentRate.toFixed(2)}×{" "}
+                  {currentRate <= 0.8 ? "(Très posée)" : currentRate <= 1.0 ? "(Naturelle)" : "(Rapide)"}
+                </strong>
+              </div>
+              <input
+                type="range"
+                min="0.7"
+                max="1.35"
+                step="0.05"
+                aria-label="Vitesse de la voix"
+                value={currentRate}
+                onChange={(e) =>
+                  onUpdateAccessibility?.({
+                    ...accessibilityPrefs,
+                    voiceRate: Number(e.target.value)
+                  })
+                }
+              />
+            </label>
+
+            <label style={{ display: "flex", justifyContent: "space-between", alignItems: "center", cursor: "pointer", fontSize: 13 }}>
+              <span>🎧 Lire automatiquement chaque question et ses choix</span>
+              <input
+                type="checkbox"
+                checked={Boolean(accessibilityPrefs?.autoReadQuestions)}
+                onChange={(e) =>
+                  onUpdateAccessibility?.({
+                    ...accessibilityPrefs,
+                    autoReadQuestions: e.target.checked
+                  })
+                }
+              />
+            </label>
+          </div>
+
           <label style={{ display: "flex", justifyContent: "space-between", alignItems: "center", cursor: "pointer" }}>
             <span>📳 Vibrations légères (mobile)</span>
             <input

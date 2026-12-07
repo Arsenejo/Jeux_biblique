@@ -11,21 +11,102 @@ function isHapticEnabled() {
 
 let cachedVoices = [];
 let speechCancelled = false;
+let pendingSpeechTimer = null;
+const voicesListeners = new Set();
 
-function resolveFrenchVoice() {
-  if (typeof window === "undefined" || !("speechSynthesis" in window)) return null;
+function refreshVoicesList() {
+  if (typeof window === "undefined" || !("speechSynthesis" in window)) return [];
   const live = window.speechSynthesis.getVoices?.() || [];
   if (live.length > 0) cachedVoices = live;
-  return cachedVoices.find((v) => v.lang?.startsWith("fr") || v.lang?.includes("FR")) || null;
+  return cachedVoices;
 }
 
-if (typeof window !== "undefined" && "speechSynthesis" in window && typeof window.speechSynthesis.addEventListener === "function") {
-  window.speechSynthesis.addEventListener("voiceschanged", () => {
-    cachedVoices = window.speechSynthesis.getVoices?.() || [];
-  });
+/**
+ * Score qualitatif d'une voix française pour privilégier les voix naturelles/neurales
+ * (Google français, Microsoft Neural Denise/Henri, Apple Amélie/Thomas/Audrey)
+ * plutôt que les voix robotiques (eSpeak / synthétiques basiques).
+ */
+export function scoreFrenchVoice(voice) {
+  if (!voice) return -1;
+  const lang = String(voice.lang || "").toLowerCase();
+  if (!lang.startsWith("fr")) return -1;
+  const name = String(voice.name || "").toLowerCase();
+  let score = lang === "fr-fr" ? 40 : 25;
+  if (/natural|neural|online|wavenet|studio|enhanced|premium/.test(name)) score += 60;
+  if (/google|microsoft|denise|henri|am[eé]lie|thomas|audrey|aur[eé]lie|marie|celine|vivienne|alain/.test(name)) score += 35;
+  if (/espeak|festival|mbrola|default/.test(name)) score -= 25;
+  if (voice.localService === false) score += 10; // Voix cloud haute qualité
+  return score;
 }
 
-function splitIntoSpeechChunks(cleanText, maxLen = 180) {
+/**
+ * Liste les voix françaises disponibles sur l'appareil, triées de la plus naturelle à la plus simple.
+ */
+export function getAvailableFrenchVoices() {
+  const list = refreshVoicesList();
+  const fr = list.filter((v) => String(v?.lang || "").toLowerCase().startsWith("fr"));
+  return fr
+    .map((v) => ({
+      voiceURI: v.voiceURI || v.name,
+      name: v.name || "Voix française",
+      lang: v.lang || "fr-FR",
+      score: scoreFrenchVoice(v),
+      raw: v
+    }))
+    .sort((a, b) => b.score - a.score || a.name.localeCompare(b.name));
+}
+
+export function subscribeVoicesChanged(callback) {
+  if (typeof callback !== "function") return () => {};
+  voicesListeners.add(callback);
+  return () => voicesListeners.delete(callback);
+}
+
+function resolveFrenchVoice(preferredVoiceURI = "") {
+  const prefs = loadAccessibilityPrefs();
+  const targetURI = preferredVoiceURI || prefs.voiceURI || "";
+  const frVoices = getAvailableFrenchVoices();
+  if (targetURI) {
+    const exact = frVoices.find((v) => v.voiceURI === targetURI || v.name === targetURI);
+    if (exact) return exact.raw;
+  }
+  return frVoices[0]?.raw || null;
+}
+
+export function getEffectiveVoiceRate(overrideRate = null) {
+  const raw = overrideRate !== null && overrideRate !== undefined
+    ? Number(overrideRate)
+    : Number(loadAccessibilityPrefs().voiceRate);
+  if (!Number.isFinite(raw)) return 0.92;
+  return Math.min(1.4, Math.max(0.65, Math.round(raw * 100) / 100));
+}
+
+if (typeof window !== "undefined" && "speechSynthesis" in window) {
+  refreshVoicesList();
+  const handleVoicesChanged = () => {
+    refreshVoicesList();
+    voicesListeners.forEach((cb) => {
+      try {
+        cb(getAvailableFrenchVoices());
+      } catch {}
+    });
+  };
+  if (typeof window.speechSynthesis.addEventListener === "function") {
+    window.speechSynthesis.addEventListener("voiceschanged", handleVoicesChanged);
+  } else {
+    window.speechSynthesis.onvoiceschanged = handleVoicesChanged;
+  }
+}
+
+function sanitizeTextForSpeech(text = "") {
+  return String(text || "")
+    .replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/gu, " ")
+    .replace(/[«»*#•✦✧→←]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function splitIntoSpeechChunks(cleanText, maxLen = 175) {
   if (cleanText.length <= maxLen) return [cleanText];
   const sentences = cleanText.split(/(?<=[.!?;:])\s+/).filter(Boolean);
   const chunks = [];
@@ -49,8 +130,65 @@ function splitIntoSpeechChunks(cleanText, maxLen = 180) {
   return chunks.length ? chunks : [cleanText];
 }
 
-export function playSpeech(text, onStart, onEnd) {
-  if (!isSoundEnabled()) {
+/**
+ * Construit un texte vocal naturel et complet pour une étape d'exercice
+ * (question + propositions A, B, C, D / mots / citations / paires) afin que
+ * les utilisateurs ne sachant pas lire puissent jouer en autonomie.
+ */
+export function buildExerciseSpeechText(stage, { qcmOptions = [], clozeOptions = [], bankWords = [], whosaidSpeakers = [], pairsRight = [] } = {}) {
+  if (!stage) return "";
+  const parts = [];
+  if (stage.titre) parts.push(`${stage.titre}.`);
+  if (stage.consigne) parts.push(stage.consigne);
+
+  if (stage.type === "qcm") {
+    const opts = qcmOptions.length > 0 ? qcmOptions : (stage.options || []);
+    if (opts.length > 0) {
+      parts.push("Voici les propositions :");
+      opts.forEach((opt, idx) => {
+        const letter = String.fromCharCode(65 + idx);
+        parts.push(`Option ${letter} : ${opt.text}.`);
+      });
+    }
+  } else if (stage.type === "order") {
+    const words = bankWords.length > 0 ? bankWords : (stage.motsBanque || []);
+    if (words.length > 0) {
+      parts.push(`Mots à placer dans l'ordre : ${words.join(", ")}.`);
+    }
+  } else if (stage.type === "cloze") {
+    if (stage.phraseAvant || stage.phraseApres) {
+      parts.push(`Phrase à compléter : ${stage.phraseAvant || ""} mot manquant ${stage.phraseApres || ""}.`);
+    }
+    const opts = clozeOptions.length > 0 ? clozeOptions : (stage.options || []);
+    if (opts.length > 0) {
+      parts.push(`Choix possibles : ${opts.join(", ")}.`);
+    }
+  } else if (stage.type === "truefalse") {
+    parts.push("Choisissez Vrai ou Faux.");
+  } else if (stage.type === "whosaid") {
+    if (stage.quote) parts.push(`Citation : ${stage.quote}.`);
+    parts.push("Qui a prononcé cette parole ?");
+    const speakers = whosaidSpeakers.length > 0 ? whosaidSpeakers : (stage.speakers || []);
+    if (speakers.length > 0) {
+      const names = speakers.map((sp) => (typeof sp === "string" ? sp : sp.nom)).filter(Boolean);
+      parts.push(`Propositions : ${names.join(", ")}.`);
+    }
+  } else if (stage.type === "pairs") {
+    const pairs = stage.pairs || [];
+    if (pairs.length > 0) {
+      parts.push("Reliez chaque élément de gauche à sa correspondance à droite.");
+      parts.push(`À gauche : ${pairs.map((p, i) => `${i + 1}, ${p.left}`).join(". ")}.`);
+      const rights = pairsRight.length > 0 ? pairsRight.map((r) => r.text) : pairs.map((p) => p.right);
+      parts.push(`À droite : ${rights.map((txt, i) => `${String.fromCharCode(65 + i)}, ${txt}`).join(". ")}.`);
+    }
+  }
+
+  return parts.join(" ");
+}
+
+export function playSpeech(text, onStart, onEnd, options = {}) {
+  const forceAllow = Boolean(options?.force);
+  if (!forceAllow && !isSoundEnabled()) {
     return false;
   }
   if (typeof window === "undefined" || !("speechSynthesis" in window) || typeof SpeechSynthesisUtterance === "undefined") {
@@ -58,14 +196,22 @@ export function playSpeech(text, onStart, onEnd) {
   }
 
   try {
+    if (pendingSpeechTimer) {
+      clearTimeout(pendingSpeechTimer);
+      pendingSpeechTimer = null;
+    }
     speechCancelled = false;
-    window.speechSynthesis.cancel(); // Annule toute lecture en cours
+    window.speechSynthesis.cancel();
+    if (window.speechSynthesis.paused) {
+      window.speechSynthesis.resume();
+    }
 
-    const cleanText = String(text || "").replace(/[«»*#]/g, "").trim();
+    const cleanText = sanitizeTextForSpeech(text);
     if (!cleanText) return false;
 
-    const chunks = splitIntoSpeechChunks(cleanText, 180);
-    const frVoice = resolveFrenchVoice();
+    const chunks = splitIntoSpeechChunks(cleanText, 175);
+    const frVoice = resolveFrenchVoice(options?.voiceURI || "");
+    const rate = getEffectiveVoiceRate(options?.rate);
 
     const speakChunk = (idx) => {
       if (speechCancelled || idx >= chunks.length) {
@@ -73,10 +219,15 @@ export function playSpeech(text, onStart, onEnd) {
         return;
       }
       const utterance = new SpeechSynthesisUtterance(chunks[idx]);
-      if (frVoice) utterance.voice = frVoice;
-      utterance.lang = "fr-FR";
-      utterance.rate = 0.88; // Rythme posé et propice à la méditation
+      if (frVoice) {
+        utterance.voice = frVoice;
+        utterance.lang = frVoice.lang || "fr-FR";
+      } else {
+        utterance.lang = "fr-FR";
+      }
+      utterance.rate = rate;
       utterance.pitch = 1.0;
+      utterance.volume = 1.0;
 
       if (idx === 0 && onStart) utterance.onstart = onStart;
       utterance.onend = () => {
@@ -86,13 +237,21 @@ export function playSpeech(text, onStart, onEnd) {
           onEnd();
         }
       };
-      utterance.onerror = () => {
+      utterance.onerror = (ev) => {
+        if (ev?.error === "interrupted" || ev?.error === "canceled") return;
         if (onEnd) onEnd();
       };
       window.speechSynthesis.speak(utterance);
     };
 
-    speakChunk(0);
+    // Micro-délai anti-bug Chrome/Safari après cancel() pour garantir le démarrage fiable
+    pendingSpeechTimer = setTimeout(() => {
+      pendingSpeechTimer = null;
+      if (!speechCancelled) {
+        speakChunk(0);
+      }
+    }, 35);
+
     return true;
   } catch (e) {
     console.warn("Synthèse vocale indisponible :", e);
@@ -102,8 +261,14 @@ export function playSpeech(text, onStart, onEnd) {
 
 export function stopSpeech() {
   speechCancelled = true;
+  if (pendingSpeechTimer) {
+    clearTimeout(pendingSpeechTimer);
+    pendingSpeechTimer = null;
+  }
   if (typeof window !== "undefined" && "speechSynthesis" in window) {
-    window.speechSynthesis.cancel();
+    try {
+      window.speechSynthesis.cancel();
+    } catch {}
   }
 }
 
@@ -300,8 +465,8 @@ export function playErrorGentleTone() {
   });
 }
 
-export function speakFrench(text) {
-  return playSpeech(text);
+export function speakFrench(text, options = {}) {
+  return playSpeech(text, options?.onStart, options?.onEnd, options);
 }
 
 export function playSfx(type = "tap") {
