@@ -213,6 +213,6 @@ test("6. Étoiles unifiées, déblocage progressif des 17 jeux, étoiles aléato
   assert.match(audioSrc, /visibilitychange/);
   assert.match(audioSrc, /hashchange/);
   const mainSrc = readApp("src/main.jsx");
-  assert.match(mainSrc, /\[tab,\s*currentStageId,\s*activeGameId\]/);
+  assert.match(mainSrc, /\[tab,\s*currentStage\?\.id,\s*activeGameId\]/);
 });
 

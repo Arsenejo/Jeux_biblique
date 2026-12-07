@@ -1114,7 +1114,7 @@ function App() {
     stopSpeech();
     setExerciseAudioPlaying(false);
     setAudioPlaying(false);
-  }, [tab, currentStageId, activeGameId]);
+  }, [tab, currentStage?.id, activeGameId]);
 
   // Gestion de l'audio
   const handleToggleAudio = (text) => {
