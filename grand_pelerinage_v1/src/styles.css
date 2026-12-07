@@ -10820,6 +10820,103 @@ body.night-mode .character-verse-row {
   gap: 8px;
 }
 
+.app-shell.viewport-locked-game .exercise-stage-body {
+  flex: 1 1 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 8px;
+  overflow: hidden;
+}
+
+/* Compaction universelle de tous les formats d'exercices (Vrai/Faux, Paires, Qui a dit, Texte à trous) */
+.app-shell.viewport-locked-game .tf-container {
+  gap: 12px;
+  margin: 0;
+}
+
+.app-shell.viewport-locked-game .tf-statement-card {
+  padding: 14px 18px;
+  margin: 0;
+}
+
+.app-shell.viewport-locked-game .tf-text {
+  font-size: clamp(14.5px, 2vw, 18px);
+  line-height: 1.38;
+  margin: 6px 0 0;
+}
+
+.app-shell.viewport-locked-game .tf-buttons-row {
+  gap: 12px;
+}
+
+.app-shell.viewport-locked-game .tf-button {
+  padding: 14px 16px;
+  min-height: 68px;
+  flex-direction: row;
+  gap: 10px;
+}
+
+.app-shell.viewport-locked-game .tf-icon {
+  font-size: 22px;
+}
+
+.app-shell.viewport-locked-game .cloze-box {
+  padding: 14px 16px;
+  margin: 0;
+  font-size: clamp(14px, 1.8vw, 17px);
+  line-height: 1.45;
+}
+
+.app-shell.viewport-locked-game .pairs-container {
+  gap: 8px;
+  margin: 0;
+}
+
+.app-shell.viewport-locked-game .pairs-header-status {
+  padding: 6px 10px;
+  margin: 0;
+  font-size: 12px;
+}
+
+.app-shell.viewport-locked-game .pairs-columns-grid {
+  gap: 8px;
+}
+
+.app-shell.viewport-locked-game .pairs-col {
+  gap: 6px;
+}
+
+.app-shell.viewport-locked-game .pair-card {
+  padding: 8px 10px;
+  min-height: 40px;
+  font-size: 12.5px;
+}
+
+.app-shell.viewport-locked-game .whosaid-container {
+  gap: 10px;
+  margin: 0;
+}
+
+.app-shell.viewport-locked-game .whosaid-quote-card {
+  padding: 12px 16px;
+  margin: 0;
+}
+
+.app-shell.viewport-locked-game .whosaid-quote-text {
+  font-size: clamp(13.5px, 1.8vw, 16.5px);
+  line-height: 1.38;
+}
+
+.app-shell.viewport-locked-game .whosaid-speakers-grid {
+  gap: 8px;
+}
+
+.app-shell.viewport-locked-game .whosaid-speaker-card {
+  padding: 8px 10px;
+}
+
 .app-shell.viewport-locked-game .exercise-title-row {
   margin-bottom: 0;
   gap: 6px 12px;
@@ -10940,7 +11037,26 @@ body.night-mode .character-verse-row {
 
   .app-shell.viewport-locked-game .exercise-top {
     padding: 5px 10px;
+    gap: 4px 8px;
+    flex-wrap: nowrap;
+  }
+
+  .app-shell.viewport-locked-game .exercise-top-left,
+  .app-shell.viewport-locked-game .exercise-top-right {
     gap: 6px;
+    min-width: 0;
+  }
+
+  .app-shell.viewport-locked-game .exercise-back-pill,
+  .app-shell.viewport-locked-game .exercise-step-badge,
+  .app-shell.viewport-locked-game .exercise-ref-pill {
+    padding: 3px 8px;
+    font-size: 11px;
+    white-space: nowrap;
+  }
+
+  .app-shell.viewport-locked-game .exercise-step-badge small {
+    display: none;
   }
 
   .app-shell.viewport-locked-game .exercise-content {
@@ -10948,59 +11064,163 @@ body.night-mode .character-verse-row {
     gap: 5px;
   }
 
+  .app-shell.viewport-locked-game .exercise-stage-body {
+    gap: 6px;
+  }
+
   .app-shell.viewport-locked-game .exercise-content h1 {
-    font-size: 15px;
-    margin-top: 1px;
+    font-size: 14.5px;
+    line-height: 1.2;
+    margin: 0;
   }
 
   .app-shell.viewport-locked-game .exercise-title-group .eyebrow {
-    font-size: 9px;
+    display: none;
   }
 
   .app-shell.viewport-locked-game .exercise-meta-bar {
     gap: 4px;
   }
 
+  .app-shell.viewport-locked-game .exercise-meta-bar .diff-pill,
+  .app-shell.viewport-locked-game .exercise-meta-bar .stage-timer-badge,
+  .app-shell.viewport-locked-game .exercise-meta-bar .study-hint-toggle.compact,
+  .app-shell.viewport-locked-game .exercise-meta-bar .helper-pearl-btn,
+  .app-shell.viewport-locked-game .exercise-meta-bar .exercise-audio-btn {
+    padding: 3px 7px;
+    font-size: 10.5px;
+    min-height: 24px;
+  }
+
+  .app-shell.viewport-locked-game .exercise-meta-bar .contemplative-toggle-btn {
+    padding: 1px 5px;
+    font-size: 9.5px;
+  }
+
   .app-shell.viewport-locked-game .exercise-question-box {
-    padding: 7px 10px;
+    padding: 6px 9px;
   }
 
   .app-shell.viewport-locked-game .exercise-question-label {
-    font-size: 9.5px;
+    font-size: 9px;
     margin-bottom: 1px;
   }
 
   .app-shell.viewport-locked-game .exercise-question-text {
-    font-size: 13.5px;
+    font-size: 12.5px;
     line-height: 1.24;
   }
 
   .app-shell.viewport-locked-game .drag-hint {
-    margin-bottom: 0;
-    padding: 4px 8px;
-    font-size: 11px;
+    display: none;
   }
 
   .app-shell.viewport-locked-game .word-slots {
     margin-bottom: 0;
-    gap: 5px;
+    gap: 4px;
   }
 
   .app-shell.viewport-locked-game .word-slot {
-    min-height: 36px;
-    padding: 4px;
-    font-size: 11.5px;
+    min-height: 32px;
+    padding: 3px 5px;
+    font-size: 11px;
   }
 
   .app-shell.viewport-locked-game .word-bank {
     margin-bottom: 0;
-    padding: 8px;
-    gap: 6px;
+    padding: 6px;
+    gap: 5px;
   }
 
   .app-shell.viewport-locked-game .word-tile {
-    padding: 6px 10px;
-    font-size: 12px;
+    padding: 5px 9px;
+    font-size: 11.5px;
+  }
+
+  .app-shell.viewport-locked-game .tf-container {
+    gap: 8px;
+  }
+
+  .app-shell.viewport-locked-game .tf-statement-card {
+    padding: 10px 12px;
+  }
+
+  .app-shell.viewport-locked-game .tf-badge {
+    font-size: 9.5px;
+    padding: 2px 8px;
+  }
+
+  .app-shell.viewport-locked-game .tf-text {
+    font-size: 13.5px;
+    line-height: 1.3;
+    margin-top: 5px;
+  }
+
+  .app-shell.viewport-locked-game .tf-buttons-row {
+    gap: 8px;
+  }
+
+  .app-shell.viewport-locked-game .tf-button {
+    padding: 10px 12px;
+    min-height: 52px;
+    flex-direction: row;
+    gap: 8px;
+  }
+
+  .app-shell.viewport-locked-game .tf-icon {
+    font-size: 18px;
+  }
+
+  .app-shell.viewport-locked-game .tf-label {
+    font-size: 13px;
+  }
+
+  .app-shell.viewport-locked-game .cloze-box {
+    padding: 10px 12px;
+    font-size: 13px;
+    line-height: 1.35;
+  }
+
+  .app-shell.viewport-locked-game .pairs-header-status {
+    padding: 4px 8px;
+    font-size: 10.5px;
+  }
+
+  .app-shell.viewport-locked-game .pair-card {
+    padding: 6px 8px;
+    min-height: 34px;
+    font-size: 11px;
+  }
+
+  .app-shell.viewport-locked-game .whosaid-quote-card {
+    padding: 9px 12px;
+  }
+
+  .app-shell.viewport-locked-game .whosaid-quote-text {
+    font-size: 12.5px;
+    line-height: 1.3;
+  }
+
+  .app-shell.viewport-locked-game .whosaid-instruction {
+    font-size: 10.5px;
+  }
+
+  .app-shell.viewport-locked-game .whosaid-speakers-grid {
+    grid-template-columns: repeat(2, 1fr);
+    gap: 6px;
+  }
+
+  .app-shell.viewport-locked-game .whosaid-speaker-card {
+    padding: 6px 8px;
+    gap: 6px;
+  }
+
+  .app-shell.viewport-locked-game .speaker-name {
+    font-size: 11.5px;
+  }
+
+  .app-shell.viewport-locked-game .speaker-role {
+    font-size: 10px;
   }
 
   .app-shell.viewport-locked-game .qcm-grid {
@@ -11010,21 +11230,27 @@ body.night-mode .character-verse-row {
 
   .app-shell.viewport-locked-game .qcm-option {
     padding: 7px 36px 7px 10px;
-    min-height: 36px;
-    font-size: 12px;
+    min-height: 34px;
+    font-size: 11.5px;
     line-height: 1.2;
   }
 
   .app-shell.viewport-locked-game .qcm-bullet {
-    width: 22px;
-    height: 22px;
-    font-size: 11px;
+    width: 20px;
+    height: 20px;
+    font-size: 10.5px;
+  }
+
+  .app-shell.viewport-locked-game .exercise-buttons {
+    gap: 8px;
+    padding-top: 2px;
   }
 
   .app-shell.viewport-locked-game .exercise-buttons .primary-button,
   .app-shell.viewport-locked-game .exercise-buttons .secondary-button {
     padding: 8px 12px;
     font-size: 12px;
+    min-height: 38px;
   }
 }
 

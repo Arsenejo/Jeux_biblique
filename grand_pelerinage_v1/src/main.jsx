@@ -3594,21 +3594,23 @@ function App() {
 
                     {!exerciseWon && (
                       <>
-                        <button
-                          type="button"
-                          className="helper-pearl-btn"
-                          onClick={handleUsePartialHelper}
-                          title={`Utiliser ${HELPER_COSTS.partial} Perles : placer un mot / écarter 2 faux choix / relier 1 paire`}
-                        >
-                          <Sparkles size={13} aria-hidden="true" />
-                          <span>
-                            {currentStage.type === "order"
-                              ? `Placer 1 mot (${HELPER_COSTS.partial}💎)`
-                              : currentStage.type === "pairs"
-                                ? `1 paire (${HELPER_COSTS.partial}💎)`
-                                : `50/50 (${HELPER_COSTS.partial}💎)`}
-                          </span>
-                        </button>
+                        {currentStage.type !== "truefalse" && (
+                          <button
+                            type="button"
+                            className="helper-pearl-btn"
+                            onClick={handleUsePartialHelper}
+                            title={`Utiliser ${HELPER_COSTS.partial} Perles : placer un mot / écarter 2 faux choix / relier 1 paire`}
+                          >
+                            <Sparkles size={13} aria-hidden="true" />
+                            <span>
+                              {currentStage.type === "order"
+                                ? `1 mot (${HELPER_COSTS.partial}💎)`
+                                : currentStage.type === "pairs"
+                                  ? `1 paire (${HELPER_COSTS.partial}💎)`
+                                  : `50/50 (${HELPER_COSTS.partial}💎)`}
+                            </span>
+                          </button>
+                        )}
                         <button
                           type="button"
                           className="helper-pearl-btn reveal"
@@ -3633,6 +3635,7 @@ function App() {
                   </div>
                 </div>
 
+                <div className="exercise-stage-body">
                 {currentStage.conseilRecherche && showStudyHint && !exerciseWon && (
                   <div className="study-hint-card compact">
                     <div className="study-hint-header" style={{ justifyContent: "space-between" }}>
@@ -3653,7 +3656,7 @@ function App() {
                   </div>
                 )}
 
-                {!exerciseWon && (
+                {!exerciseWon && currentStage.type !== "truefalse" && currentStage.type !== "whosaid" && (
                   <div className="exercise-question-box" role="region" aria-label="Question de l'atelier">
                     <span className="exercise-question-label">{isBonusStage ? "Question · Défi Bonus" : `Question · Étape ${epochStageIdx}`}</span>
                     <p className="exercise-question-text">{currentStage.consigne}</p>
@@ -4043,6 +4046,7 @@ function App() {
                     </div>
                   );
                 })()}
+                </div>
 
                 <div className="exercise-buttons">
                   {exerciseWon || exerciseFeedback ? (
