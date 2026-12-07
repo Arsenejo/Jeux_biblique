@@ -9539,6 +9539,7 @@ body.night-mode .character-verse-row {
 
 @media (max-width: 960px) {
   .app-shell.viewport-locked-game .main-content {
+    min-height: 0 !important;
     height: calc(100dvh - 64px - env(safe-area-inset-bottom, 0px));
     max-height: calc(100dvh - 64px - env(safe-area-inset-bottom, 0px));
   }
