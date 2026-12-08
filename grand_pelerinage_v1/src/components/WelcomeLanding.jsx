@@ -9,7 +9,12 @@ import {
   MapPin,
   Cloud
 } from "lucide-react";
-import { DEFAULT_APP_IDENTITY, buildGoogleMapsDirectionsUrl } from "../services/appIdentity";
+import {
+  DEFAULT_APP_IDENTITY,
+  DEFAULT_VITRINE_CONFIG,
+  sanitizeAppIdentity,
+  buildGoogleMapsDirectionsUrl
+} from "../services/appIdentity";
 import { usePointerParallax } from "../hooks/useMotionWeb";
 
 /**
@@ -28,7 +33,9 @@ export default function WelcomeLanding({
 }) {
   const splashRef = useRef(null);
   usePointerParallax(splashRef, true);
-  const brand = { ...DEFAULT_APP_IDENTITY, ...(appIdentity || {}) };
+  const brand = sanitizeAppIdentity(appIdentity || DEFAULT_APP_IDENTITY);
+  const vitrine = brand.vitrine || DEFAULT_VITRINE_CONFIG;
+  const splashCustomBlocks = (vitrine.customBlocks || []).filter((b) => b.target === "splash");
   const mapDirectionsUrl = buildGoogleMapsDirectionsUrl(brand);
   const logoSrc = brand.logoUrl || "/logo-pelerinage.svg";
   const handlePlay = () => {
@@ -75,7 +82,7 @@ export default function WelcomeLanding({
       <header className="game-splash-topbar">
         <div className="splash-top-pill">
           <Sparkles size={13} aria-hidden="true" />
-          <span>Aventure Biblique Interactive</span>
+          <span>{vitrine.splashTopBadge || "Aventure Biblique Interactive"}</span>
         </div>
 
         <div className="splash-top-controls">
@@ -124,11 +131,25 @@ export default function WelcomeLanding({
             {brand.appName || "Le Grand Pèlerinage"}
           </h1>
           <p className="splash-game-subtitle">
-            {brand.appSubtitle || "de la Bible"} · 272 étapes &amp; 17 jeux
+            {vitrine.splashSubtitle || `${brand.appSubtitle || "de la Bible"} · 272 étapes & 17 jeux`}
           </p>
-          <p className="splash-verse-whisper">
-            « {brand.mottoVerse || "Ta parole est une lampe à mes pieds, et une lumière sur mon sentier."} » — {brand.mottoRef || "Psaume 119:105"}
-          </p>
+          {vitrine.showSplashVerse !== false && (
+            <p className="splash-verse-whisper">
+              « {brand.mottoVerse || "Ta parole est une lampe à mes pieds, et une lumière sur mon sentier."} » — {brand.mottoRef || "Psaume 119:105"}
+            </p>
+          )}
+          {splashCustomBlocks.length > 0 && (
+            <div className="splash-custom-notice" role="note">
+              {splashCustomBlocks.slice(0, 1).map((b) => (
+                <span key={b.id}>
+                  {b.badge ? <b>{b.badge} · </b> : null}
+                  {b.titre ? <strong>{b.titre}</strong> : null}
+                  {b.titre && b.texte ? " — " : ""}
+                  {b.texte}
+                </span>
+              ))}
+            </div>
+          )}
         </div>
 
         <div className="splash-actions-stack">
@@ -140,7 +161,11 @@ export default function WelcomeLanding({
             <span className="splash-play-icon" aria-hidden="true">
               <Play size={22} fill="currentColor" />
             </span>
-            <span>{isAuthenticated ? "CONTINUER L'AVENTURE" : "JOUER"}</span>
+            <span>
+              {isAuthenticated
+                ? (vitrine.splashContinueLabel || "CONTINUER L'AVENTURE")
+                : (vitrine.splashPlayLabel || "JOUER")}
+            </span>
           </button>
 
           {!isAuthenticated && (
@@ -150,7 +175,7 @@ export default function WelcomeLanding({
               onClick={onLoginClick}
             >
               <LogIn size={16} aria-hidden="true" />
-              <span>Se connecter / Créer un compte</span>
+              <span>{vitrine.splashLoginLabel || "Se connecter / Créer un compte"}</span>
               <Cloud size={14} aria-hidden="true" style={{ opacity: 0.75 }} />
             </button>
           )}

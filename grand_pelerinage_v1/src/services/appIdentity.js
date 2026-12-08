@@ -6,6 +6,52 @@
 
 export const APP_IDENTITY_STORAGE_KEY = "pelerinage_app_identity_v1";
 
+export const DEFAULT_VITRINE_PILLARS = [
+  {
+    id: "pillar-sentier",
+    icone: "🧭",
+    titre: "Le Sentier des 7 Époques",
+    texte: "De la Genèse à l'Apocalypse, progresse pas à pas à travers 272 étapes variées (ordre des mots, QCM, texte à trous, vrai/faux, paires et « Qui a dit ? ») avec méditation biblique après chaque victoire.",
+    couleur: "sky"
+  },
+  {
+    id: "pillar-jeux",
+    icone: "🎮",
+    titre: "17 Jeux à débloquer par Étoiles",
+    texte: "Commence par le Défi du Jour puis débloque progressivement l'Épreuve des Béréens, le Bouclier de la Foi, l'Atlas du Pèlerin, les Paraboles, les Grilles et la Soirée d'Église en équipes. Ta position est sauvegardée automatiquement !",
+    couleur: "emerald"
+  },
+  {
+    id: "pillar-bible",
+    icone: "📖",
+    titre: "Bible Complète & Voix Audio HD",
+    texte: "Lis ou écoute les 66 livres et 1 189 chapitres (Louis Segond 1910), règle la voix et la vitesse de lecture dans ton Profil, et garde tes prières dans un carnet strictement personnel.",
+    couleur: "gold"
+  },
+  {
+    id: "pillar-fraternite",
+    icone: "🤝",
+    titre: "Fraternité & Mode Hors-Ligne",
+    texte: "Installe l'application sur téléphone ou ordinateur (PWA), prie avec la communauté sur le Mur Fraternel, partage des cartes de bénédiction et joue même sans connexion.",
+    couleur: "rose"
+  }
+];
+
+export const DEFAULT_VITRINE_CONFIG = {
+  splashTopBadge: "Aventure Biblique Interactive",
+  splashSubtitle: "de la Bible · 272 étapes & 17 jeux",
+  splashPlayLabel: "JOUER",
+  splashContinueLabel: "CONTINUER L'AVENTURE",
+  splashLoginLabel: "Se connecter / Créer un compte",
+  showSplashVerse: true,
+  presBadge: "Présentation officielle",
+  presTagline: "Un voyage vivant, joyeux et interactif pour découvrir, méditer et enraciner la Parole de Dieu au quotidien — en solo, en famille ou à l'église.",
+  presSectionTitle: "Quatre espaces complémentaires pour grandir dans la foi",
+  presRewardsTitle: "Comment fonctionnent les récompenses ?",
+  pillars: DEFAULT_VITRINE_PILLARS,
+  customBlocks: []
+};
+
 export const DEFAULT_APP_IDENTITY = {
   appName: "Le Grand Pèlerinage",
   appSubtitle: "de la Bible",
@@ -24,6 +70,7 @@ export const DEFAULT_APP_IDENTITY = {
   mottoVerse: "Ta parole est une lampe à mes pieds, et une lumière sur mon sentier.",
   mottoRef: "Psaume 119:105",
   aboutDescription: "Œuvre chrétienne dédiée à l'édification de la foi et à l'enracinement dans la Parole de Dieu (Louis Segond 1910).",
+  vitrine: DEFAULT_VITRINE_CONFIG,
   updatedAt: 0
 };
 
@@ -72,6 +119,54 @@ export function sanitizeEmailField(raw) {
   return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(clean) ? clean : "";
 }
 
+export function sanitizeVitrineConfig(raw = {}) {
+  const src = raw && typeof raw === "object" ? raw : {};
+  const validColors = new Set(["sky", "emerald", "gold", "rose"]);
+  const hasCustomPillars = Array.isArray(src.pillars);
+  const pillars = hasCustomPillars
+    ? src.pillars
+        .filter((p) => p && typeof p === "object")
+        .slice(0, 12)
+        .map((p, idx) => ({
+          id: sanitizePlainText(p.id, 40, `pillar-${idx + 1}`),
+          icone: sanitizePlainText(p.icone, 8, "✨"),
+          titre: sanitizePlainText(p.titre, 80, "Nouvelle section"),
+          texte: sanitizePlainText(p.texte, 360, ""),
+          couleur: validColors.has(p.couleur) ? p.couleur : "sky"
+        }))
+        .filter((p) => p.titre || p.texte)
+    : DEFAULT_VITRINE_PILLARS;
+
+  const customBlocks = Array.isArray(src.customBlocks)
+    ? src.customBlocks
+        .filter((b) => b && typeof b === "object")
+        .slice(0, 12)
+        .map((b, idx) => ({
+          id: sanitizePlainText(b.id, 40, `block-${idx + 1}`),
+          badge: sanitizePlainText(b.badge, 50, ""),
+          titre: sanitizePlainText(b.titre, 100, ""),
+          texte: sanitizePlainText(b.texte, 420, ""),
+          target: b.target === "splash" ? "splash" : "presentation"
+        }))
+        .filter((b) => b.titre || b.texte)
+    : [];
+
+  return {
+    splashTopBadge: sanitizePlainText(src.splashTopBadge, 60, DEFAULT_VITRINE_CONFIG.splashTopBadge),
+    splashSubtitle: sanitizePlainText(src.splashSubtitle, 90, DEFAULT_VITRINE_CONFIG.splashSubtitle),
+    splashPlayLabel: sanitizePlainText(src.splashPlayLabel, 36, DEFAULT_VITRINE_CONFIG.splashPlayLabel),
+    splashContinueLabel: sanitizePlainText(src.splashContinueLabel, 40, DEFAULT_VITRINE_CONFIG.splashContinueLabel),
+    splashLoginLabel: sanitizePlainText(src.splashLoginLabel, 50, DEFAULT_VITRINE_CONFIG.splashLoginLabel),
+    showSplashVerse: src.showSplashVerse !== false,
+    presBadge: sanitizePlainText(src.presBadge, 60, DEFAULT_VITRINE_CONFIG.presBadge),
+    presTagline: sanitizePlainText(src.presTagline, 320, DEFAULT_VITRINE_CONFIG.presTagline),
+    presSectionTitle: sanitizePlainText(src.presSectionTitle, 110, DEFAULT_VITRINE_CONFIG.presSectionTitle),
+    presRewardsTitle: sanitizePlainText(src.presRewardsTitle, 110, DEFAULT_VITRINE_CONFIG.presRewardsTitle),
+    pillars,
+    customBlocks
+  };
+}
+
 export function sanitizeAppIdentity(raw = {}) {
   const src = raw && typeof raw === "object" ? raw : {};
   return {
@@ -92,6 +187,7 @@ export function sanitizeAppIdentity(raw = {}) {
     mottoVerse: sanitizePlainText(src.mottoVerse, 200, DEFAULT_APP_IDENTITY.mottoVerse),
     mottoRef: sanitizePlainText(src.mottoRef, 60, DEFAULT_APP_IDENTITY.mottoRef),
     aboutDescription: sanitizePlainText(src.aboutDescription, 280, DEFAULT_APP_IDENTITY.aboutDescription),
+    vitrine: sanitizeVitrineConfig(src.vitrine),
     updatedAt: Number(src.updatedAt) || 0
   };
 }
@@ -169,3 +265,4 @@ export function compressLogoFileToDataUrl(file, maxSizePx = 192) {
     reader.readAsDataURL(file);
   });
 }
+

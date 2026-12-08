@@ -33,6 +33,7 @@ import {
   formatCheckpointLabel
 } from "../src/services/gameProgression.js";
 import { reconcilePelerinData } from "../src/services/dataReconciliation.js";
+import { sanitizeAppIdentity, DEFAULT_VITRINE_CONFIG } from "../src/services/appIdentity.js";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -242,5 +243,36 @@ test("7. Écran d'ouverture V2.8, déconnexion/Sortir vers Splash, page Présent
   assert.ok(manifest.icons.some((i) => i.src === "/icon-192.png"));
   assert.ok(manifest.icons.some((i) => i.src === "/icon-512.png"));
   assert.ok(manifest.icons.some((i) => i.src === "/logo-pelerinage.svg"));
+});
+
+test("8. Administration CRUD des textes du Site Vitrine (Ajouter, Modifier, Supprimer + anti-XSS)", () => {
+  const clean = sanitizeAppIdentity({
+    vitrine: {
+      splashTopBadge: "<b>Bienvenue</b> à l'Église",
+      splashPlayLabel: "DÉMARRER",
+      pillars: [
+        { id: "p1", icone: "🕊️", titre: "Nouvelle Carte", texte: "Texte personnalisé", couleur: "emerald" }
+      ],
+      customBlocks: [
+        { id: "b1", badge: "Annonce", titre: "Camp Jeunesse", texte: "Inscription ouverte !", target: "splash" }
+      ]
+    }
+  });
+  assert.equal(clean.vitrine.splashTopBadge, "bBienvenue/b à l'Église");
+  assert.equal(clean.vitrine.splashPlayLabel, "DÉMARRER");
+  assert.equal(clean.vitrine.pillars.length, 1);
+  assert.equal(clean.vitrine.pillars[0].titre, "Nouvelle Carte");
+  assert.equal(clean.vitrine.customBlocks.length, 1);
+  assert.equal(clean.vitrine.customBlocks[0].target, "splash");
+
+  // Suppression de tous les piliers possible (tableau vide respecté)
+  const emptyPillars = sanitizeAppIdentity({ vitrine: { pillars: [], customBlocks: [] } });
+  assert.equal(emptyPillars.vitrine.pillars.length, 0);
+  assert.equal(emptyPillars.vitrine.splashTopBadge, DEFAULT_VITRINE_CONFIG.splashTopBadge);
+
+  const adminSrc = readApp("src/features/admin/AdminPortalApp.jsx");
+  assert.match(adminSrc, /Gestion des Textes du Site Vitrine/);
+  assert.match(adminSrc, /Publier les textes du site vitrine/);
+  assert.match(adminSrc, /Ajouter ce texte/);
 });
 

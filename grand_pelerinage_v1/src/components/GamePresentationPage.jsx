@@ -15,7 +15,12 @@ import {
   Heart,
   Play
 } from "lucide-react";
-import { DEFAULT_APP_IDENTITY, buildGoogleMapsDirectionsUrl } from "../services/appIdentity.js";
+import {
+  DEFAULT_APP_IDENTITY,
+  DEFAULT_VITRINE_CONFIG,
+  sanitizeAppIdentity,
+  buildGoogleMapsDirectionsUrl
+} from "../services/appIdentity.js";
 import { usePointerParallax, useScrollReveal, useAnimatedCounter } from "../hooks/useMotionWeb.js";
 
 /**
@@ -39,7 +44,10 @@ export default function GamePresentationPage({
   const countBooks = useAnimatedCounter(66, 850);
   const countChapters = useAnimatedCounter(1189, 1100);
 
-  const brand = { ...DEFAULT_APP_IDENTITY, ...(appIdentity || {}) };
+  const brand = sanitizeAppIdentity(appIdentity || DEFAULT_APP_IDENTITY);
+  const vitrine = brand.vitrine || DEFAULT_VITRINE_CONFIG;
+  const pillars = Array.isArray(vitrine.pillars) ? vitrine.pillars : DEFAULT_VITRINE_CONFIG.pillars;
+  const customBlocks = (vitrine.customBlocks || []).filter((b) => b.target !== "splash");
   const logoSrc = brand.logoUrl || "/logo-pelerinage.svg";
   const mapDirectionsUrl = buildGoogleMapsDirectionsUrl(brand);
 
@@ -55,7 +63,7 @@ export default function GamePresentationPage({
           </button>
           <span className="pres-pill">
             <Sparkles size={13} aria-hidden="true" />
-            <span>Présentation officielle</span>
+            <span>{vitrine.presBadge || "Présentation officielle"}</span>
           </span>
         </div>
 
@@ -66,7 +74,7 @@ export default function GamePresentationPage({
           <div className="pres-hero-copy">
             <h1>{brand.appName || "Le Grand Pèlerinage"}</h1>
             <p className="pres-hero-tagline">
-              Un voyage vivant, joyeux et interactif pour découvrir, méditer et enraciner la Parole de Dieu au quotidien — en solo, en famille ou à l'église.
+              {vitrine.presTagline || "Un voyage vivant, joyeux et interactif pour découvrir, méditer et enraciner la Parole de Dieu au quotidien — en solo, en famille ou à l'église."}
             </p>
             <blockquote className="pres-hero-verse">
               « {brand.mottoVerse || "Ta parole est une lampe à mes pieds, et une lumière sur mon sentier."} »
@@ -106,53 +114,48 @@ export default function GamePresentationPage({
         </div>
       </div>
 
-      {/* LES 4 PILIERS DE L'EXPÉRIENCE */}
-      <div className="pres-section" data-motion-reveal>
-        <div className="pres-section-head">
-          <span className="eyebrow">L'AVENTURE SPIRITUELLE</span>
-          <h2>Quatre espaces complémentaires pour grandir dans la foi</h2>
+      {/* LES PILIERS DE L'EXPÉRIENCE (PILOTÉS PAR /ADMIN) */}
+      {pillars.length > 0 && (
+        <div className="pres-section" data-motion-reveal>
+          <div className="pres-section-head">
+            <span className="eyebrow">L'AVENTURE SPIRITUELLE</span>
+            <h2>{vitrine.presSectionTitle || "Quatre espaces complémentaires pour grandir dans la foi"}</h2>
+          </div>
+
+          <div className="pres-pillars-grid">
+            {pillars.map((pillar) => (
+              <article key={pillar.id} className="pres-pillar-card" data-motion-reveal>
+                <div className={`pres-pillar-icon ${pillar.couleur || "sky"}`}>
+                  <span style={{ fontSize: 22 }} aria-hidden="true">{pillar.icone || "✨"}</span>
+                </div>
+                <h3>{pillar.titre}</h3>
+                <p>{pillar.texte}</p>
+              </article>
+            ))}
+          </div>
         </div>
+      )}
 
-        <div className="pres-pillars-grid">
-          <article className="pres-pillar-card" data-motion-reveal>
-            <div className="pres-pillar-icon sky"><Compass size={22} /></div>
-            <h3>Le Sentier des 7 Époques</h3>
-            <p>
-              De la Genèse à l'Apocalypse, progresse pas à pas à travers <b>272 étapes variées</b> (ordre des mots, QCM, texte à trous, vrai/faux, paires et « Qui a dit ? ») avec méditation biblique après chaque victoire.
-            </p>
-          </article>
-
-          <article className="pres-pillar-card" data-motion-reveal>
-            <div className="pres-pillar-icon emerald"><Gamepad2 size={22} /></div>
-            <h3>17 Jeux à débloquer par Étoiles</h3>
-            <p>
-              Commence par le <b>Défi du Jour</b> puis débloque progressivement l'Épreuve des Béréens, le Bouclier de la Foi, l'Atlas du Pèlerin, les Paraboles, les Grilles et la Soirée d'Église en équipes. Ta position est sauvegardée automatiquement !
-            </p>
-          </article>
-
-          <article className="pres-pillar-card" data-motion-reveal>
-            <div className="pres-pillar-icon gold"><BookOpen size={22} /></div>
-            <h3>Bible Complète &amp; Voix Audio HD</h3>
-            <p>
-              Lis ou écoute les <b>66 livres et 1 189 chapitres</b> (Louis Segond 1910), règle la voix et la vitesse de lecture dans ton Profil, et garde tes prières dans un carnet strictement personnel.
-            </p>
-          </article>
-
-          <article className="pres-pillar-card" data-motion-reveal>
-            <div className="pres-pillar-icon rose"><Users size={22} /></div>
-            <h3>Fraternité &amp; Mode Hors-Ligne</h3>
-            <p>
-              Installe l'application sur téléphone ou ordinateur (PWA), prie avec la communauté sur le Mur Fraternel, partage des cartes de bénédiction et joue même sans connexion.
-            </p>
-          </article>
+      {/* BLOCS DE TEXTES PERSONNALISÉS AJOUTÉS PAR L'ADMIN */}
+      {customBlocks.length > 0 && (
+        <div className="pres-section" data-motion-reveal>
+          <div className="pres-pillars-grid">
+            {customBlocks.map((block) => (
+              <article key={block.id} className="pres-pillar-card" data-motion-reveal>
+                {block.badge && <span className="eyebrow">{block.badge}</span>}
+                {block.titre && <h3 style={{ marginTop: 4 }}>{block.titre}</h3>}
+                {block.texte && <p>{block.texte}</p>}
+              </article>
+            ))}
+          </div>
         </div>
-      </div>
+      )}
 
       {/* SYSTÈME DE RÉCOMPENSES UNIFIÉ */}
       <div className="pres-section" data-motion-reveal>
         <div className="pres-section-head">
           <span className="eyebrow">PROGRESSION UNIFIÉE</span>
-          <h2>Comment fonctionnent les récompenses ?</h2>
+          <h2>{vitrine.presRewardsTitle || "Comment fonctionnent les récompenses ?"}</h2>
         </div>
 
         <div className="pres-rewards-grid">
@@ -219,3 +222,4 @@ export default function GamePresentationPage({
     </section>
   );
 }
+

@@ -11805,6 +11805,18 @@ body.night-mode .v2-game-card.is-star-locked {
   font-weight: 600;
 }
 
+.splash-custom-notice {
+  margin-top: 4px;
+  padding: 5px 12px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.82);
+  color: #0b355c;
+  font-size: 12px;
+  font-weight: 600;
+  max-width: 440px;
+  box-shadow: 0 4px 12px rgba(15, 41, 66, 0.1);
+}
+
 .splash-actions-stack {
   display: flex;
   flex-direction: column;

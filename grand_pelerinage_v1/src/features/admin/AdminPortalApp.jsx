@@ -7,6 +7,7 @@ import { checkVapidPushReadiness } from "../../services/notificationsEngine.js";
 import { fetchCloudGroupsOverview } from "../../services/churchGroupCloud.js";
 import {
   DEFAULT_APP_IDENTITY,
+  DEFAULT_VITRINE_CONFIG,
   buildGoogleMapsEmbedUrl,
   buildGoogleMapsDirectionsUrl,
   compressLogoFileToDataUrl
@@ -193,6 +194,14 @@ export default function AdminPortalApp({
 
   const [systemFlags, setSystemFlags] = useState(() => loadSystemFlags());
   const [appIdentity, setAppIdentity] = useState(() => loadAppIdentity());
+  const [newPillarIcon, setNewPillarIcon] = useState("✨");
+  const [newPillarTitle, setNewPillarTitle] = useState("");
+  const [newPillarText, setNewPillarText] = useState("");
+  const [newPillarColor, setNewPillarColor] = useState("sky");
+  const [newBlockBadge, setNewBlockBadge] = useState("");
+  const [newBlockTitle, setNewBlockTitle] = useState("");
+  const [newBlockText, setNewBlockText] = useState("");
+  const [newBlockTarget, setNewBlockTarget] = useState("presentation");
   const [logoUploadBusy, setLogoUploadBusy] = useState(false);
   const [cloudRefreshing, setCloudRefreshing] = useState(false);
   const logoInputRef = useRef(null);
@@ -1626,6 +1635,407 @@ export default function AdminPortalApp({
                   </button>
                 </div>
               </div>
+
+              {/* GESTIONNAIRE COMPLET DES TEXTES DU SITE VITRINE (AJOUTER, MODIFIER, SUPPRIMER) */}
+              {(() => {
+                const vit = { ...DEFAULT_VITRINE_CONFIG, ...(appIdentity.vitrine || {}) };
+                const pillars = Array.isArray(vit.pillars) ? vit.pillars : DEFAULT_VITRINE_CONFIG.pillars;
+                const customBlocks = Array.isArray(vit.customBlocks) ? vit.customBlocks : [];
+                const updateVitrine = (patch) => {
+                  setAppIdentity((prev) => ({
+                    ...prev,
+                    vitrine: { ...DEFAULT_VITRINE_CONFIG, ...(prev.vitrine || {}), ...patch }
+                  }));
+                };
+                return (
+                  <div className="card">
+                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, flexWrap: "wrap", marginBottom: 8 }}>
+                      <h3 style={{ margin: 0 }}>✨ Gestion des Textes du Site Vitrine (Écran d'ouverture &amp; Présentation)</h3>
+                      <button
+                        type="button"
+                        className="btn secondary small"
+                        onClick={() => {
+                          updateVitrine({ ...DEFAULT_VITRINE_CONFIG });
+                          showMsg("↺ Textes du site vitrine réinitialisés (clique sur Publier pour appliquer).");
+                        }}
+                      >
+                        ↺ Réinitialiser par défaut
+                      </button>
+                    </div>
+                    <p className="muted" style={{ marginTop: 0, fontSize: 12.5 }}>
+                      Modifie, ajoute ou supprime librement tous les textes visibles sur l'écran d'ouverture et sur la page Présentation du jeu. Synchronisé en temps réel pour tous les utilisateurs.
+                    </p>
+
+                    <div style={{ display: "grid", gap: 12 }}>
+                      <strong style={{ fontSize: 13.5 }}>🌅 1. Textes de l'écran d'ouverture (Splash)</strong>
+                      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 220px), 1fr))", gap: 10 }}>
+                        <label style={{ display: "grid", gap: 4, fontSize: 12.5 }}>
+                          <span>Badge haut gauche</span>
+                          <input
+                            className="v2-text-input"
+                            value={vit.splashTopBadge}
+                            onChange={(e) => updateVitrine({ splashTopBadge: e.target.value })}
+                            placeholder="Aventure Biblique Interactive"
+                          />
+                        </label>
+                        <label style={{ display: "grid", gap: 4, fontSize: 12.5 }}>
+                          <span>Sous-titre sous le titre</span>
+                          <input
+                            className="v2-text-input"
+                            value={vit.splashSubtitle}
+                            onChange={(e) => updateVitrine({ splashSubtitle: e.target.value })}
+                            placeholder="de la Bible · 272 étapes & 17 jeux"
+                          />
+                        </label>
+                        <label style={{ display: "grid", gap: 4, fontSize: 12.5 }}>
+                          <span>Texte du bouton Jouer</span>
+                          <input
+                            className="v2-text-input"
+                            value={vit.splashPlayLabel}
+                            onChange={(e) => updateVitrine({ splashPlayLabel: e.target.value })}
+                            placeholder="JOUER"
+                          />
+                        </label>
+                        <label style={{ display: "grid", gap: 4, fontSize: 12.5 }}>
+                          <span>Texte du bouton Connexion</span>
+                          <input
+                            className="v2-text-input"
+                            value={vit.splashLoginLabel}
+                            onChange={(e) => updateVitrine({ splashLoginLabel: e.target.value })}
+                            placeholder="Se connecter / Créer un compte"
+                          />
+                        </label>
+                      </div>
+                      <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 13 }}>
+                        <input
+                          type="checkbox"
+                          checked={vit.showSplashVerse !== false}
+                          onChange={(e) => updateVitrine({ showSplashVerse: e.target.checked })}
+                        />
+                        <span>Afficher le verset phare sur l'écran d'ouverture</span>
+                      </label>
+
+                      <hr style={{ border: "none", borderTop: "1px solid var(--line)", margin: "2px 0" }} />
+                      <strong style={{ fontSize: 13.5 }}>📖 2. Textes principaux de la page Présentation du jeu</strong>
+                      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 220px), 1fr))", gap: 10 }}>
+                        <label style={{ display: "grid", gap: 4, fontSize: 12.5 }}>
+                          <span>Badge de présentation</span>
+                          <input
+                            className="v2-text-input"
+                            value={vit.presBadge}
+                            onChange={(e) => updateVitrine({ presBadge: e.target.value })}
+                          />
+                        </label>
+                        <label style={{ display: "grid", gap: 4, fontSize: 12.5 }}>
+                          <span>Titre de la section Piliers</span>
+                          <input
+                            className="v2-text-input"
+                            value={vit.presSectionTitle}
+                            onChange={(e) => updateVitrine({ presSectionTitle: e.target.value })}
+                          />
+                        </label>
+                        <label style={{ display: "grid", gap: 4, fontSize: 12.5 }}>
+                          <span>Titre de la section Récompenses</span>
+                          <input
+                            className="v2-text-input"
+                            value={vit.presRewardsTitle}
+                            onChange={(e) => updateVitrine({ presRewardsTitle: e.target.value })}
+                          />
+                        </label>
+                      </div>
+                      <label style={{ display: "grid", gap: 4, fontSize: 12.5 }}>
+                        <span>Accroche principale (Présentation)</span>
+                        <textarea
+                          className="v2-text-input"
+                          rows={2}
+                          value={vit.presTagline}
+                          onChange={(e) => updateVitrine({ presTagline: e.target.value })}
+                        />
+                      </label>
+
+                      <hr style={{ border: "none", borderTop: "1px solid var(--line)", margin: "2px 0" }} />
+                      <strong style={{ fontSize: 13.5 }}>🧱 3. Cartes / Piliers de présentation ({pillars.length}/12) — Modifier ou Supprimer</strong>
+                      <div style={{ display: "grid", gap: 8 }}>
+                        {pillars.map((p, idx) => (
+                          <div key={p.id || idx} style={{ display: "grid", gap: 6, padding: 10, borderRadius: 10, border: "1px solid var(--line)", background: "var(--surface, rgba(148,163,184,0.06))" }}>
+                            <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+                              <input
+                                className="v2-text-input"
+                                style={{ width: 64, textAlign: "center" }}
+                                aria-label="Icône du pilier"
+                                value={p.icone || "✨"}
+                                onChange={(e) => {
+                                  const next = pillars.map((item, i) => (i === idx ? { ...item, icone: e.target.value } : item));
+                                  updateVitrine({ pillars: next });
+                                }}
+                              />
+                              <input
+                                className="v2-text-input"
+                                style={{ flex: "1 1 200px" }}
+                                aria-label="Titre du pilier"
+                                value={p.titre || ""}
+                                onChange={(e) => {
+                                  const next = pillars.map((item, i) => (i === idx ? { ...item, titre: e.target.value } : item));
+                                  updateVitrine({ pillars: next });
+                                }}
+                              />
+                              <select
+                                className="v2-text-input"
+                                style={{ width: 120 }}
+                                aria-label="Couleur du pilier"
+                                value={p.couleur || "sky"}
+                                onChange={(e) => {
+                                  const next = pillars.map((item, i) => (i === idx ? { ...item, couleur: e.target.value } : item));
+                                  updateVitrine({ pillars: next });
+                                }}
+                              >
+                                <option value="sky">Bleu ciel</option>
+                                <option value="emerald">Émeraude</option>
+                                <option value="gold">Or</option>
+                                <option value="rose">Rose</option>
+                              </select>
+                              <button
+                                type="button"
+                                className="btn secondary small"
+                                style={{ color: "#dc2626" }}
+                                onClick={() => {
+                                  updateVitrine({ pillars: pillars.filter((_, i) => i !== idx) });
+                                  showMsg("🗑️ Carte retirée (clique sur Publier pour enregistrer).");
+                                }}
+                              >
+                                🗑️ Supprimer
+                              </button>
+                            </div>
+                            <textarea
+                              className="v2-text-input"
+                              rows={2}
+                              aria-label="Description du pilier"
+                              value={p.texte || ""}
+                              onChange={(e) => {
+                                const next = pillars.map((item, i) => (i === idx ? { ...item, texte: e.target.value } : item));
+                                updateVitrine({ pillars: next });
+                              }}
+                            />
+                          </div>
+                        ))}
+                      </div>
+
+                      {/* Ajouter un nouveau pilier */}
+                      <div style={{ display: "grid", gap: 8, padding: 10, borderRadius: 10, border: "1px dashed var(--line)" }}>
+                        <strong style={{ fontSize: 12.5 }}>➕ Ajouter une carte sur la page Présentation</strong>
+                        <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                          <input
+                            className="v2-text-input"
+                            style={{ width: 64, textAlign: "center" }}
+                            placeholder="✨"
+                            value={newPillarIcon}
+                            onChange={(e) => setNewPillarIcon(e.target.value)}
+                          />
+                          <input
+                            className="v2-text-input"
+                            style={{ flex: "1 1 200px" }}
+                            placeholder="Titre de la carte (ex: École du Dimanche)"
+                            value={newPillarTitle}
+                            onChange={(e) => setNewPillarTitle(e.target.value)}
+                          />
+                          <select
+                            className="v2-text-input"
+                            style={{ width: 120 }}
+                            value={newPillarColor}
+                            onChange={(e) => setNewPillarColor(e.target.value)}
+                          >
+                            <option value="sky">Bleu ciel</option>
+                            <option value="emerald">Émeraude</option>
+                            <option value="gold">Or</option>
+                            <option value="rose">Rose</option>
+                          </select>
+                        </div>
+                        <textarea
+                          className="v2-text-input"
+                          rows={2}
+                          placeholder="Texte descriptif affiché aux visiteurs..."
+                          value={newPillarText}
+                          onChange={(e) => setNewPillarText(e.target.value)}
+                        />
+                        <div>
+                          <button
+                            type="button"
+                            className="btn secondary small"
+                            onClick={() => {
+                              if (!newPillarTitle.trim() && !newPillarText.trim()) {
+                                showMsg("Saisis un titre ou un texte avant d'ajouter la carte.");
+                                return;
+                              }
+                              updateVitrine({
+                                pillars: [
+                                  ...pillars,
+                                  {
+                                    id: `pillar-${Date.now()}`,
+                                    icone: newPillarIcon.trim() || "✨",
+                                    titre: newPillarTitle.trim() || "Nouvelle rubrique",
+                                    texte: newPillarText.trim(),
+                                    couleur: newPillarColor
+                                  }
+                                ]
+                              });
+                              setNewPillarTitle("");
+                              setNewPillarText("");
+                              showMsg("✅ Carte ajoutée (clique sur Publier pour enregistrer).");
+                            }}
+                          >
+                            ➕ Ajouter cette carte
+                          </button>
+                        </div>
+                      </div>
+
+                      <hr style={{ border: "none", borderTop: "1px solid var(--line)", margin: "2px 0" }} />
+                      <strong style={{ fontSize: 13.5 }}>📝 4. Blocs de textes libres / Annonces vitrine ({customBlocks.length}/12)</strong>
+                      {customBlocks.length > 0 && (
+                        <div style={{ display: "grid", gap: 8 }}>
+                          {customBlocks.map((b, idx) => (
+                            <div key={b.id || idx} style={{ display: "grid", gap: 6, padding: 10, borderRadius: 10, border: "1px solid var(--line)" }}>
+                              <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+                                <input
+                                  className="v2-text-input"
+                                  style={{ width: 140 }}
+                                  placeholder="Badge (optionnel)"
+                                  value={b.badge || ""}
+                                  onChange={(e) => {
+                                    const next = customBlocks.map((item, i) => (i === idx ? { ...item, badge: e.target.value } : item));
+                                    updateVitrine({ customBlocks: next });
+                                  }}
+                                />
+                                <input
+                                  className="v2-text-input"
+                                  style={{ flex: "1 1 180px" }}
+                                  placeholder="Titre du bloc"
+                                  value={b.titre || ""}
+                                  onChange={(e) => {
+                                    const next = customBlocks.map((item, i) => (i === idx ? { ...item, titre: e.target.value } : item));
+                                    updateVitrine({ customBlocks: next });
+                                  }}
+                                />
+                                <select
+                                  className="v2-text-input"
+                                  style={{ width: 155 }}
+                                  value={b.target || "presentation"}
+                                  onChange={(e) => {
+                                    const next = customBlocks.map((item, i) => (i === idx ? { ...item, target: e.target.value } : item));
+                                    updateVitrine({ customBlocks: next });
+                                  }}
+                                >
+                                  <option value="presentation">Page Présentation</option>
+                                  <option value="splash">Écran d'ouverture</option>
+                                </select>
+                                <button
+                                  type="button"
+                                  className="btn secondary small"
+                                  style={{ color: "#dc2626" }}
+                                  onClick={() => {
+                                    updateVitrine({ customBlocks: customBlocks.filter((_, i) => i !== idx) });
+                                    showMsg("🗑️ Bloc texte supprimé (clique sur Publier pour enregistrer).");
+                                  }}
+                                >
+                                  🗑️ Supprimer
+                                </button>
+                              </div>
+                              <textarea
+                                className="v2-text-input"
+                                rows={2}
+                                value={b.texte || ""}
+                                onChange={(e) => {
+                                  const next = customBlocks.map((item, i) => (i === idx ? { ...item, texte: e.target.value } : item));
+                                  updateVitrine({ customBlocks: next });
+                                }}
+                              />
+                            </div>
+                          ))}
+                        </div>
+                      )}
+
+                      <div style={{ display: "grid", gap: 8, padding: 10, borderRadius: 10, border: "1px dashed var(--line)" }}>
+                        <strong style={{ fontSize: 12.5 }}>➕ Ajouter un texte / message sur le site vitrine</strong>
+                        <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                          <input
+                            className="v2-text-input"
+                            style={{ width: 140 }}
+                            placeholder="Badge (ex: Nouveauté)"
+                            value={newBlockBadge}
+                            onChange={(e) => setNewBlockBadge(e.target.value)}
+                          />
+                          <input
+                            className="v2-text-input"
+                            style={{ flex: "1 1 180px" }}
+                            placeholder="Titre du message"
+                            value={newBlockTitle}
+                            onChange={(e) => setNewBlockTitle(e.target.value)}
+                          />
+                          <select
+                            className="v2-text-input"
+                            style={{ width: 155 }}
+                            value={newBlockTarget}
+                            onChange={(e) => setNewBlockTarget(e.target.value)}
+                          >
+                            <option value="presentation">Page Présentation</option>
+                            <option value="splash">Écran d'ouverture</option>
+                          </select>
+                        </div>
+                        <textarea
+                          className="v2-text-input"
+                          rows={2}
+                          placeholder="Contenu du texte à afficher sur le site vitrine..."
+                          value={newBlockText}
+                          onChange={(e) => setNewBlockText(e.target.value)}
+                        />
+                        <div>
+                          <button
+                            type="button"
+                            className="btn secondary small"
+                            onClick={() => {
+                              if (!newBlockTitle.trim() && !newBlockText.trim()) {
+                                showMsg("Saisis un titre ou un contenu avant d'ajouter ce texte.");
+                                return;
+                              }
+                              updateVitrine({
+                                customBlocks: [
+                                  ...customBlocks,
+                                  {
+                                    id: `block-${Date.now()}`,
+                                    badge: newBlockBadge.trim(),
+                                    titre: newBlockTitle.trim(),
+                                    texte: newBlockText.trim(),
+                                    target: newBlockTarget
+                                  }
+                                ]
+                              });
+                              setNewBlockBadge("");
+                              setNewBlockTitle("");
+                              setNewBlockText("");
+                              showMsg("✅ Texte vitrine ajouté (clique sur Publier pour enregistrer).");
+                            }}
+                          >
+                            ➕ Ajouter ce texte
+                          </button>
+                        </div>
+                      </div>
+
+                      <div>
+                        <button
+                          type="button"
+                          className="btn primary small"
+                          onClick={async () => {
+                            const savedId = await saveAppIdentity(appIdentity);
+                            setAppIdentity(savedId);
+                            showMsg("✨ Textes du site vitrine publiés en direct pour tous les utilisateurs !");
+                          }}
+                        >
+                          💾 Publier les textes du site vitrine
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })()}
 
               <div className="card">
                 <h3 style={{ marginTop: 0 }}>⚙️ Paramètres Système & Maintenance</h3>
