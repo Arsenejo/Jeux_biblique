@@ -19,7 +19,7 @@ test("PWA: Le manifeste Web App W3C est valide et complet", () => {
   assert.equal(content.short_name, "Pèlerinage");
   assert.equal(content.display, "standalone");
   assert.ok(content.start_url.startsWith("/"), "start_url doit pointer vers la racine");
-  assert.equal(content.theme_color, "#073763");
+  assert.equal(content.theme_color, "#0ea5e9");
   assert.ok(Array.isArray(content.icons) && content.icons.length >= 3, "Doit déclarer au moins 3 icônes");
 
   // Vérifier la présence physique des icônes

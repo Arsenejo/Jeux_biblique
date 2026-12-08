@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useRef } from "react";
 import {
   Play,
   LogIn,
@@ -10,6 +10,7 @@ import {
   Cloud
 } from "lucide-react";
 import { DEFAULT_APP_IDENTITY, buildGoogleMapsDirectionsUrl } from "../services/appIdentity";
+import { usePointerParallax } from "../hooks/useMotionWeb";
 
 /**
  * Écran d'ouverture immersif façon jeu mobile (Splash / Title Screen)
@@ -25,6 +26,8 @@ export default function WelcomeLanding({
   pwaInstallPrompt,
   onInstallPwa
 }) {
+  const splashRef = useRef(null);
+  usePointerParallax(splashRef, true);
   const brand = { ...DEFAULT_APP_IDENTITY, ...(appIdentity || {}) };
   const mapDirectionsUrl = buildGoogleMapsDirectionsUrl(brand);
   const logoSrc = brand.logoUrl || "/logo-pelerinage.svg";
@@ -37,7 +40,7 @@ export default function WelcomeLanding({
   };
 
   return (
-    <div className="welcome-landing-shell game-splash-shell">
+    <div ref={splashRef} className="welcome-landing-shell game-splash-shell">
       {/* DÉCOR AUBE DORÉE & COLLINES VERDOYANTES EN ARRIÈRE-PLAN */}
       <div className="game-splash-backdrop" aria-hidden="true">
         <div className="splash-sun-glow" />
@@ -72,7 +75,7 @@ export default function WelcomeLanding({
       <header className="game-splash-topbar">
         <div className="splash-top-pill">
           <Sparkles size={13} aria-hidden="true" />
-          <span>Louis Segond 1910 · Gratuit</span>
+          <span>Aventure Biblique Interactive</span>
         </div>
 
         <div className="splash-top-controls">

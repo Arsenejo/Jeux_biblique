@@ -146,7 +146,7 @@ export function AuthModal({ isOpen, onClose, onAuthSuccess, onPlayAsGuest, notif
     <div className="modal-overlay" onClick={onClose}>
       <div
         ref={modalRef}
-        className="modal-card auth-modal-card"
+        className="modal-card auth-modal-card auth-modal-game-theme"
         role="dialog"
         aria-modal="true"
         aria-labelledby="auth-modal-title"
@@ -161,10 +161,10 @@ export function AuthModal({ isOpen, onClose, onAuthSuccess, onPlayAsGuest, notif
           <X size={20} />
         </button>
 
-        {/* EN-TÊTE SPIRITUEL */}
-        <div className="auth-header-block">
-          <div className="auth-icon-badge">
-            🌿
+        {/* EN-TÊTE LUMINEUX HARMONISÉ AVEC LE GRAND PÈLERINAGE */}
+        <div className="auth-header-block auth-header-dawn">
+          <div className="auth-logo-medallion">
+            <img src="/logo-pelerinage.svg" alt="" width={68} height={68} />
           </div>
           <span className="auth-eyebrow">
             COMPTE PÈLERIN MULTI-APPAREILS
@@ -176,7 +176,7 @@ export function AuthModal({ isOpen, onClose, onAuthSuccess, onPlayAsGuest, notif
           </h2>
           <p className="auth-subtitle">
             {mode === "login" && "Connecte-toi pour continuer ton pèlerinage là où tu t'étais arrêté."}
-            {mode === "register" && "Sauvegarde ton parcours, tes lampes et tes versets mémorisés."}
+            {mode === "register" && "Sauvegarde tes étoiles, tes perles, tes jeux et tes versets mémorisés."}
             {mode === "forgot" && "Saisis ton e-mail pour recevoir un lien d'accès sécurisé."}
           </p>
         </div>

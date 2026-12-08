@@ -36,6 +36,7 @@ const BibleStudyEnhancements = lazy(() => import("./features/bible/BibleStudyEnh
 const AdminPortalApp = lazy(() => import("./features/admin/AdminPortalApp"));
 const PedagogicalAndAccessibilityCard = lazy(() => import("./features/profile/PedagogicalAndAccessibilityCard"));
 const GuestUpgradeModal = lazy(() => import("./components/GuestUpgradeModal"));
+const GamePresentationPage = lazy(() => import("./components/GamePresentationPage"));
 import {
   initPelerinAuth,
   syncPelerinProfile,
@@ -1004,6 +1005,25 @@ function App() {
     } catch {}
   };
 
+  const handleExitToSplash = useCallback(() => {
+    stopSpeech();
+    setExerciseAudioPlaying(false);
+    setAudioPlaying(false);
+    setAuthModalOpen(false);
+    setGuestGateInfo(null);
+    setActiveGameId("hub");
+    setTab("Accueil");
+    clearSavedNavigationRoute();
+    try {
+      sessionStorage.removeItem("pelerinage_entered_session_v1");
+      if (typeof window !== "undefined" && window.location.hash) {
+        window.history.replaceState(null, "", window.location.pathname + window.location.search);
+      }
+    } catch {}
+    setForceShowLanding(true);
+    setHasSeenLanding(false);
+  }, []);
+
   const handleLogout = async () => {
     profileHydratedRef.current = false;
     const prevUid = user?.uid;
@@ -1015,6 +1035,8 @@ function App() {
       } catch {}
     }
     resetLocalStateToGuest({ keepGuestQuota: true });
+    setForceShowLanding(true);
+    setHasSeenLanding(false);
     profileHydratedRef.current = true;
     notify("Tu es déconnecté·e. Ta progression reste en sécurité sur ton compte 🌿");
   };
@@ -2522,15 +2544,12 @@ function App() {
         inert={sidebarCollapsed ? "" : undefined}
       >
         <div className="brand">
-          <div className="brand-mark">
-            {appIdentity?.logoUrl ? (
-              <img src={appIdentity.logoUrl} alt="" className="brand-logo-img" />
-            ) : (
-              <>
-                <BookOpen size={24} aria-hidden="true" />
-                <span aria-hidden="true">✦</span>
-              </>
-            )}
+          <div className="brand-mark brand-mark-medallion">
+            <img
+              src={appIdentity?.logoUrl || "/logo-pelerinage.svg"}
+              alt=""
+              className="brand-logo-img"
+            />
           </div>
           <div style={{ flex: 1, minWidth: 0 }}>
             <strong>{appIdentity?.appName || "Le Grand Pèlerinage"}</strong>
@@ -2603,16 +2622,29 @@ function App() {
 
           <button
             type="button"
-            className="sidebar-presentation-btn"
+            className={`sidebar-presentation-btn ${tab === "Présentation" ? "active" : ""}`}
             onClick={() => {
-              setForceShowLanding(true);
-              setHasSeenLanding(false);
+              stopSpeech();
+              setAudioPlaying(false);
+              setTab("Présentation");
             }}
-            title="Revoir la présentation et l'accueil du Pèlerinage"
+            title="Découvrir la présentation complète du jeu"
           >
             <Sparkles size={14} aria-hidden="true" />
             <span>Présentation du jeu</span>
           </button>
+
+          {isGuest && (
+            <button
+              type="button"
+              className="sidebar-exit-btn"
+              onClick={handleExitToSplash}
+              title="Quitter le mode Ami pèlerin et revenir à l'écran d'ouverture"
+            >
+              <LogOut size={14} aria-hidden="true" />
+              <span>Sortir</span>
+            </button>
+          )}
 
           {/* MENTION OFFICIELLE DE PROPRIÉTÉ & ACCÈS LOCALISATION MAP */}
           <button
@@ -2844,6 +2876,19 @@ function App() {
               <ChevronRight size={14} />
             </button>
           </div>
+        )}
+
+        {/* 6. PAGE DÉDIÉE : PRÉSENTATION DU JEU */}
+        {tab === "Présentation" && (
+          <Suspense fallback={<section className="page"><div className="callout">Chargement de la présentation…</div></section>}>
+            <GamePresentationPage
+              appIdentity={appIdentity}
+              onBackToGame={() => setTab("Accueil")}
+              onGoToParcours={() => setTab("Parcours")}
+              onGoToGames={() => setTab("Jeux")}
+              onOpenChurchInfo={() => setChurchInfoModalOpen(true)}
+            />
+          </Suspense>
         )}
 
         {/* 1. ONGLET ACCUEIL */}
@@ -4807,15 +4852,27 @@ function App() {
                     <p className="profile-guest-desc">
                       Connecte-toi avec <b>Google</b> ou par <b>e-mail</b> pour retrouver ton voyage et ton carnet spirituel sur n'importe quel ordinateur, smartphone ou tablette.
                     </p>
-                    <button
-                      type="button"
-                      className="primary-button full"
-                      style={{ padding: "10px", fontSize: "13px" }}
-                      onClick={() => setAuthModalOpen(true)}
-                    >
-                      <LogIn size={15} aria-hidden="true" />
-                      <span>Créer mon compte / Me connecter</span>
-                    </button>
+                    <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
+                      <button
+                        type="button"
+                        className="primary-button"
+                        style={{ flex: "1 1 180px", padding: "10px 14px", fontSize: "13px" }}
+                        onClick={() => setAuthModalOpen(true)}
+                      >
+                        <LogIn size={15} aria-hidden="true" />
+                        <span>Créer mon compte / Me connecter</span>
+                      </button>
+                      <button
+                        type="button"
+                        className="secondary-button profile-logout-btn"
+                        style={{ padding: "10px 14px", fontSize: "13px" }}
+                        onClick={handleExitToSplash}
+                        title="Revenir à l'écran d'ouverture du jeu"
+                      >
+                        <LogOut size={15} aria-hidden="true" />
+                        <span>Sortir</span>
+                      </button>
+                    </div>
                   </div>
                 )}
 

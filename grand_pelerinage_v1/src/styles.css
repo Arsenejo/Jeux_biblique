@@ -12054,3 +12054,617 @@ body.night-mode .splash-login-btn {
     padding: 12px 22px;
   }
 }
+
+/* =========================================================================
+   V2.8 — MOTION-WEB PARALLAXE, HARMONISATION GLOBALE, AUTHMODAL & PRÉSENTATION
+   ========================================================================= */
+
+/* Parallaxe douce pilotée par --mx / --my (motion-web) */
+.game-splash-shell .splash-sun-glow {
+  transform: translate(
+    calc(-50% + var(--mx, 0) * -18px),
+    calc(-50% + var(--my, 0) * -14px)
+  );
+}
+
+.game-splash-shell .splash-cloud-1 {
+  transform: translate(calc(var(--mx, 0) * 16px), calc(var(--my, 0) * 8px));
+}
+
+.game-splash-shell .splash-cloud-2 {
+  transform: translate(calc(var(--mx, 0) * -20px), calc(var(--my, 0) * 10px));
+}
+
+.game-splash-shell .splash-logo-stage {
+  transform: translate(calc(var(--mx, 0) * 9px), calc(var(--my, 0) * 7px));
+  transition: transform 0.12s ease-out;
+}
+
+.game-splash-shell .splash-hills-svg {
+  transform: translateX(calc(var(--mx, 0) * -10px)) scaleX(1.03);
+}
+
+/* Révélations fluides au scroll (motion-web) */
+[data-motion-reveal] {
+  opacity: 0;
+  transform: translateY(18px) scale(0.985);
+  transition: opacity 0.55s cubic-bezier(0.22, 1, 0.36, 1),
+    transform 0.55s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+[data-motion-reveal].is-revealed {
+  opacity: 1;
+  transform: translateY(0) scale(1);
+}
+
+/* Harmonisation lumineuse de l'interface principale (aube dorée / ciel / émeraude) */
+body:not(.night-mode) .app-shell {
+  background: linear-gradient(180deg, #f0f9ff 0%, #f8fafc 45%, #f0fdf4 100%);
+}
+
+body:not(.night-mode) .sidebar {
+  background: linear-gradient(180deg, #075985 0%, #0b4a6f 48%, #065f46 100%);
+  border-right: 1px solid rgba(255, 255, 255, 0.16);
+}
+
+body:not(.night-mode) .sidebar .nav-link.active {
+  background: linear-gradient(90deg, #22c55e 0%, #15803d 100%);
+  box-shadow: 0 6px 16px rgba(21, 128, 61, 0.32);
+}
+
+.brand-mark.brand-mark-medallion {
+  padding: 2px;
+  border-radius: 50%;
+  background: linear-gradient(145deg, #fffbeb 0%, #fde047 50%, #f59e0b 100%);
+  box-shadow: 0 4px 12px rgba(15, 41, 66, 0.28);
+  overflow: hidden;
+}
+
+.brand-mark.brand-mark-medallion .brand-logo-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  border-radius: 50%;
+}
+
+.sidebar-presentation-btn.active {
+  background: rgba(254, 240, 138, 0.24);
+  border-color: rgba(253, 224, 71, 0.6);
+  color: #fef9c3;
+}
+
+.sidebar-exit-btn {
+  width: 100%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  padding: 8px 12px;
+  border-radius: 10px;
+  border: 1px solid rgba(248, 113, 113, 0.35);
+  background: rgba(239, 68, 68, 0.14);
+  color: #fecaca;
+  font-size: 12.5px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background 0.18s ease, transform 0.14s ease;
+}
+
+.sidebar-exit-btn:hover {
+  background: rgba(239, 68, 68, 0.28);
+  color: #ffffff;
+  transform: translateY(-1px);
+}
+
+/* Fenêtre AuthModal harmonisée avec le design lumineux du jeu */
+.auth-modal-card.auth-modal-game-theme {
+  padding: 0 22px 20px;
+  border-radius: 24px;
+  border: 2px solid rgba(253, 224, 71, 0.55);
+  box-shadow: 0 24px 60px rgba(7, 55, 99, 0.28);
+  overflow: hidden;
+}
+
+.auth-modal-card.auth-modal-game-theme .modal-close {
+  top: 12px;
+  right: 12px;
+  z-index: 4;
+  background: rgba(255, 255, 255, 0.84);
+  color: #0f2942;
+}
+
+.auth-header-block.auth-header-dawn {
+  margin: 0 -22px 14px;
+  padding: 20px 22px 16px;
+  background: linear-gradient(160deg, #0ea5e9 0%, #7dd3fc 52%, #fef08a 100%);
+  border-bottom: 1px solid rgba(245, 158, 11, 0.22);
+}
+
+.auth-logo-medallion {
+  width: 72px;
+  height: 72px;
+  margin: 0 auto 8px;
+  padding: 3px;
+  border-radius: 50%;
+  background: linear-gradient(145deg, #fffbeb 0%, #fde047 50%, #f59e0b 100%);
+  box-shadow: 0 10px 24px rgba(15, 41, 66, 0.22);
+}
+
+.auth-logo-medallion img {
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  display: block;
+}
+
+.auth-header-dawn .auth-eyebrow {
+  color: #075985;
+  background: rgba(255, 255, 255, 0.72);
+  padding: 3px 10px;
+  border-radius: 999px;
+  display: inline-block;
+  margin-bottom: 6px;
+}
+
+.auth-header-dawn .auth-main-title {
+  color: #0b2540;
+  text-shadow: 0 1px 0 rgba(255, 255, 255, 0.65);
+}
+
+.auth-header-dawn .auth-subtitle {
+  color: #164e63;
+  font-weight: 600;
+}
+
+.auth-modal-game-theme .auth-submit-button-refined,
+.auth-modal-game-theme .guest-play-button {
+  border-radius: 999px;
+  font-weight: 800;
+  box-shadow: 0 4px 0 #14532d, 0 10px 20px rgba(21, 128, 61, 0.26);
+  transition: transform 0.14s ease, box-shadow 0.14s ease;
+}
+
+.auth-modal-game-theme .auth-submit-button-refined:active,
+.auth-modal-game-theme .guest-play-button:active {
+  transform: translateY(2px);
+  box-shadow: 0 2px 0 #14532d;
+}
+
+body.night-mode .auth-modal-card.auth-modal-game-theme {
+  border-color: rgba(56, 189, 248, 0.35);
+}
+
+body.night-mode .auth-header-block.auth-header-dawn {
+  background: linear-gradient(160deg, #0c2442 0%, #123659 55%, #0c4a3e 100%);
+  border-bottom-color: rgba(147, 197, 253, 0.2);
+}
+
+body.night-mode .auth-header-dawn .auth-eyebrow {
+  background: rgba(15, 36, 62, 0.75);
+  color: #7dd3fc;
+}
+
+body.night-mode .auth-header-dawn .auth-main-title {
+  color: #fef9c3;
+  text-shadow: none;
+}
+
+body.night-mode .auth-header-dawn .auth-subtitle {
+  color: #bae6fd;
+}
+
+/* =========================================================================
+   PAGE DÉDIÉE « PRÉSENTATION DU JEU »
+   ========================================================================= */
+.presentation-page {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+  max-width: 1080px;
+  margin: 0 auto;
+  width: 100%;
+}
+
+.pres-hero-card {
+  position: relative;
+  overflow: hidden;
+  border-radius: 26px;
+  padding: 22px 24px 26px;
+  background: linear-gradient(145deg, #0ea5e9 0%, #7dd3fc 42%, #fef08a 86%, #d1fae5 100%);
+  color: #0b2540;
+  box-shadow: 0 18px 42px rgba(14, 116, 144, 0.18);
+  border: 1px solid rgba(255, 255, 255, 0.72);
+}
+
+.pres-hero-glow {
+  position: absolute;
+  left: 50%;
+  top: 40%;
+  width: 520px;
+  height: 520px;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(255, 255, 255, 0.62) 0%, rgba(254, 240, 138, 0) 70%);
+  transform: translate(
+    calc(-50% + var(--mx, 0) * -22px),
+    calc(-50% + var(--my, 0) * -16px)
+  );
+  pointer-events: none;
+}
+
+.pres-hero-top {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 18px;
+}
+
+.pres-back-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 7px 14px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.85);
+  background: rgba(255, 255, 255, 0.82);
+  color: #0b2540;
+  font-weight: 800;
+  font-size: 13px;
+  cursor: pointer;
+  transition: transform 0.15s ease, background 0.15s ease;
+}
+
+.pres-back-btn:hover {
+  transform: translateX(-2px);
+  background: #ffffff;
+}
+
+.pres-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.74);
+  color: #047857;
+  font-size: 12px;
+  font-weight: 800;
+}
+
+.pres-hero-body {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 24px;
+  flex-wrap: wrap;
+}
+
+.pres-logo-medallion {
+  width: 132px;
+  height: 132px;
+  flex-shrink: 0;
+  padding: 5px;
+  border-radius: 50%;
+  background: linear-gradient(145deg, #fffbeb 0%, #fde047 50%, #f59e0b 100%);
+  box-shadow: 0 14px 32px rgba(15, 41, 66, 0.22);
+  transform: translate(calc(var(--mx, 0) * 8px), calc(var(--my, 0) * 6px));
+}
+
+.pres-logo-medallion img {
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  display: block;
+}
+
+.pres-hero-copy {
+  flex: 1 1 300px;
+  min-width: 0;
+}
+
+.pres-hero-copy h1 {
+  margin: 0 0 8px;
+  font-size: clamp(1.6rem, 3.6vw, 2.4rem);
+  font-weight: 900;
+  color: #0b2540;
+}
+
+.pres-hero-tagline {
+  margin: 0 0 12px;
+  font-size: 15px;
+  line-height: 1.5;
+  color: #164e63;
+  font-weight: 600;
+}
+
+.pres-hero-verse {
+  margin: 0 0 16px;
+  padding: 10px 14px;
+  border-left: 4px solid #15803d;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.74);
+  font-style: italic;
+  font-size: 13.5px;
+  color: #0f2942;
+}
+
+.pres-hero-verse span {
+  display: block;
+  margin-top: 4px;
+  font-style: normal;
+  font-weight: 800;
+  font-size: 12px;
+  color: #047857;
+}
+
+.pres-hero-actions {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+.pres-cta-play {
+  width: auto !important;
+  padding: 11px 22px !important;
+  font-size: 14.5px !important;
+}
+
+.pres-counters-grid {
+  position: relative;
+  z-index: 2;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+  margin-top: 22px;
+}
+
+.pres-counter-chip {
+  background: rgba(255, 255, 255, 0.84);
+  border-radius: 16px;
+  padding: 12px 10px;
+  text-align: center;
+  box-shadow: 0 6px 16px rgba(15, 41, 66, 0.08);
+}
+
+.pres-counter-chip strong {
+  display: block;
+  font-size: clamp(1.3rem, 2.8vw, 1.8rem);
+  font-weight: 900;
+  color: #047857;
+}
+
+.pres-counter-chip span {
+  font-size: 12px;
+  color: #164e63;
+  font-weight: 700;
+}
+
+.pres-section {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.pres-section-head h2 {
+  margin: 4px 0 0;
+  font-size: clamp(1.2rem, 2.4vw, 1.55rem);
+}
+
+.pres-pillars-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.pres-pillar-card {
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 20px;
+  padding: 18px;
+  box-shadow: var(--shadow);
+  transition: transform 0.2s ease, box-shadow 0.2s ease;
+}
+
+.pres-pillar-card:hover {
+  transform: translateY(-3px);
+}
+
+.pres-pillar-icon {
+  width: 44px;
+  height: 44px;
+  border-radius: 14px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  margin-bottom: 10px;
+}
+
+.pres-pillar-icon.sky {
+  background: #e0f2fe;
+  color: #0284c7;
+}
+
+.pres-pillar-icon.emerald {
+  background: #d1fae5;
+  color: #059669;
+}
+
+.pres-pillar-icon.gold {
+  background: #fef3c7;
+  color: #d97706;
+}
+
+.pres-pillar-icon.rose {
+  background: #ffe4e6;
+  color: #e11d48;
+}
+
+.pres-pillar-card h3 {
+  margin: 0 0 6px;
+  font-size: 16px;
+}
+
+.pres-pillar-card p {
+  margin: 0;
+  font-size: 13.5px;
+  line-height: 1.55;
+  color: var(--muted);
+}
+
+.pres-rewards-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.pres-reward-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  padding: 14px;
+}
+
+.pres-reward-badge {
+  width: 38px;
+  height: 38px;
+  border-radius: 12px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.pres-reward-badge.gold {
+  background: #fef3c7;
+  color: #b45309;
+}
+
+.pres-reward-badge.sky {
+  background: #e0f2fe;
+  color: #0369a1;
+}
+
+.pres-reward-badge.emerald {
+  background: #d1fae5;
+  color: #047857;
+}
+
+.pres-reward-item strong {
+  display: block;
+  font-size: 14px;
+  margin-bottom: 4px;
+}
+
+.pres-reward-item p {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--muted);
+}
+
+.pres-church-banner {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 16px;
+  flex-wrap: wrap;
+  padding: 18px 20px;
+  border-radius: 20px;
+  background: linear-gradient(135deg, rgba(14, 165, 233, 0.1), rgba(16, 185, 129, 0.12));
+  border: 1px solid rgba(14, 165, 233, 0.24);
+}
+
+.pres-church-left {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+  flex: 1 1 320px;
+  min-width: 0;
+}
+
+.pres-church-cross {
+  width: 44px;
+  height: 44px;
+  border-radius: 14px;
+  background: linear-gradient(135deg, #0ea5e9, #10b981);
+  color: #ffffff;
+  font-size: 22px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.pres-church-left h3 {
+  margin: 2px 0 6px;
+  font-size: 16px;
+}
+
+.pres-church-left p {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--muted);
+}
+
+.pres-church-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+body.night-mode .pres-hero-card {
+  background: linear-gradient(145deg, #0c2442 0%, #123659 52%, #0c4a3e 100%);
+  color: #f0f9ff;
+  border-color: rgba(147, 197, 253, 0.25);
+}
+
+body.night-mode .pres-hero-copy h1 {
+  color: #fef9c3;
+}
+
+body.night-mode .pres-hero-tagline {
+  color: #bae6fd;
+}
+
+body.night-mode .pres-hero-verse,
+body.night-mode .pres-counter-chip,
+body.night-mode .pres-back-btn,
+body.night-mode .pres-pill {
+  background: rgba(15, 36, 62, 0.8);
+  color: #e0f2fe;
+  border-color: rgba(147, 197, 253, 0.25);
+}
+
+body.night-mode .pres-counter-chip strong {
+  color: #6ee7b7;
+}
+
+body.night-mode .pres-counter-chip span {
+  color: #bae6fd;
+}
+
+@media (max-width: 820px) {
+  .pres-counters-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .pres-pillars-grid,
+  .pres-rewards-grid {
+    grid-template-columns: 1fr;
+  }
+  .pres-hero-card {
+    padding: 16px;
+  }
+  .pres-logo-medallion {
+    width: 96px;
+    height: 96px;
+  }
+}

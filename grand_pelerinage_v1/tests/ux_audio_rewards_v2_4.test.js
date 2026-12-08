@@ -216,3 +216,31 @@ test("6. Étoiles unifiées, déblocage progressif des 17 jeux, étoiles aléato
   assert.match(mainSrc, /\[tab,\s*activeStageId,\s*activeGameId\]/);
 });
 
+test("7. Écran d'ouverture V2.8, déconnexion/Sortir vers Splash, page Présentation dédiée, AuthModal, motion-web & PWA", () => {
+  const splashSrc = readApp("src/components/WelcomeLanding.jsx");
+  assert.match(splashSrc, /Aventure Biblique Interactive/);
+  assert.equal(splashSrc.includes("Louis Segond 1910 · Gratuit"), false);
+  assert.match(splashSrc, /usePointerParallax/);
+
+  const authSrc = readApp("src/components/AuthModal.jsx");
+  assert.match(authSrc, /auth-modal-game-theme/);
+  assert.match(authSrc, /logo-pelerinage\.svg/);
+
+  const presSrc = readApp("src/components/GamePresentationPage.jsx");
+  assert.match(presSrc, /usePointerParallax/);
+  assert.match(presSrc, /useScrollReveal/);
+  assert.match(presSrc, /useAnimatedCounter/);
+
+  const mainSrc = readApp("src/main.jsx");
+  assert.match(mainSrc, /handleExitToSplash/);
+  assert.match(mainSrc, /tab === "Présentation"/);
+  assert.match(mainSrc, /sidebar-exit-btn/);
+
+  const manifest = JSON.parse(readApp("public/manifest.webmanifest"));
+  assert.equal(manifest.display, "standalone");
+  assert.equal(manifest.start_url, "/");
+  assert.ok(manifest.icons.some((i) => i.src === "/icon-192.png"));
+  assert.ok(manifest.icons.some((i) => i.src === "/icon-512.png"));
+  assert.ok(manifest.icons.some((i) => i.src === "/logo-pelerinage.svg"));
+});
+

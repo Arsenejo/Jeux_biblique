@@ -6,14 +6,14 @@
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
-  "background_color": "#073763",
-  "theme_color": "#073763",
+  "background_color": "#bae6fd",
+  "theme_color": "#0ea5e9",
   "orientation": "any",
   "lang": "fr",
-  "categories": ["education", "lifestyle", "books"],
+  "categories": ["education", "games", "books"],
   "icons": [
     {
-      "src": "/favicon.svg",
+      "src": "/logo-pelerinage.svg",
       "sizes": "any",
       "type": "image/svg+xml",
       "purpose": "any maskable"
