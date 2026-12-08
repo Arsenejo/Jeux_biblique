@@ -114,7 +114,8 @@ test("Mot de passe oublié (Joueurs & Admins), Confirmation par e-mail, Profil c
   const landingSrc = fs.readFileSync(path.join(appRoot, "src", "components", "WelcomeLanding.jsx"), "utf8");
   assert.ok(landingSrc.includes("272"));
   assert.ok(landingSrc.includes("17"));
-  assert.ok(landingSrc.includes("Pack Vérité"));
+  assert.ok(landingSrc.includes("logo-pelerinage.svg"));
+  assert.ok(landingSrc.includes("JOUER"));
   assert.ok(landingSrc.includes("Se connecter"));
   assert.equal(landingSrc.includes("Brevo"), false, "WelcomeLanding ne doit exposer aucun fournisseur interne (Brevo)");
 });

@@ -1,0 +1,174 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" role="img" aria-label="Emblème Le Grand Pèlerinage">
+  <defs>
+    <!-- Cadre doré lumineux -->
+    <linearGradient id="goldRim" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#fff3b0" />
+      <stop offset="35%" stop-color="#f59e0b" />
+      <stop offset="70%" stop-color="#fde047" />
+      <stop offset="100%" stop-color="#d97706" />
+    </linearGradient>
+
+    <!-- Ciel aube dorée & bleu ciel -->
+    <linearGradient id="dawnSky" x1="50%" y1="0%" x2="50%" y2="100%">
+      <stop offset="0%" stop-color="#0284c7" />
+      <stop offset="38%" stop-color="#38bdf8" />
+      <stop offset="70%" stop-color="#bae6fd" />
+      <stop offset="88%" stop-color="#fef08a" />
+      <stop offset="100%" stop-color="#fcd34d" />
+    </linearGradient>
+
+    <!-- Halo du soleil levant -->
+    <radialGradient id="sunHalo" cx="50%" cy="54%" r="42%">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.98" />
+      <stop offset="28%" stop-color="#fef08a" stop-opacity="0.9" />
+      <stop offset="62%" stop-color="#fbbf24" stop-opacity="0.35" />
+      <stop offset="100%" stop-color="#fbbf24" stop-opacity="0" />
+    </radialGradient>
+
+    <!-- Rayons doux -->
+    <linearGradient id="rayGrad" x1="50%" y1="100%" x2="50%" y2="0%">
+      <stop offset="0%" stop-color="#fef9c3" stop-opacity="0.52" />
+      <stop offset="100%" stop-color="#ffffff" stop-opacity="0" />
+    </linearGradient>
+
+    <!-- Collines verdoyantes -->
+    <linearGradient id="hillFar" x1="50%" y1="0%" x2="50%" y2="100%">
+      <stop offset="0%" stop-color="#34d399" />
+      <stop offset="100%" stop-color="#059669" />
+    </linearGradient>
+    <linearGradient id="hillMid" x1="50%" y1="0%" x2="50%" y2="100%">
+      <stop offset="0%" stop-color="#10b981" />
+      <stop offset="100%" stop-color="#047857" />
+    </linearGradient>
+    <linearGradient id="hillFront" x1="50%" y1="0%" x2="50%" y2="100%">
+      <stop offset="0%" stop-color="#22c55e" />
+      <stop offset="100%" stop-color="#065f46" />
+    </linearGradient>
+
+    <!-- Sentier doré lumineux -->
+    <linearGradient id="goldPath" x1="50%" y1="0%" x2="50%" y2="100%">
+      <stop offset="0%" stop-color="#fef9c3" />
+      <stop offset="50%" stop-color="#fde047" />
+      <stop offset="100%" stop-color="#f59e0b" />
+    </linearGradient>
+
+    <!-- Pages de la Bible ouverte -->
+    <linearGradient id="pageLeft" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#ffffff" />
+      <stop offset="100%" stop-color="#fef3c7" />
+    </linearGradient>
+    <linearGradient id="pageRight" x1="100%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#ffffff" />
+      <stop offset="100%" stop-color="#fde68a" />
+    </linearGradient>
+    <linearGradient id="bibleCover" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#1d4ed8" />
+      <stop offset="100%" stop-color="#0f294a" />
+    </linearGradient>
+
+    <clipPath id="medallionClip">
+      <circle cx="256" cy="256" r="224" />
+    </clipPath>
+
+    <filter id="softShadow" x="-15%" y="-15%" width="130%" height="130%">
+      <feDropShadow dx="0" dy="8" stdDeviation="10" flood-color="#0f294a" flood-opacity="0.24" />
+    </filter>
+  </defs>
+
+  <!-- Anneau extérieur doré -->
+  <circle cx="256" cy="256" r="244" fill="url(#goldRim)" />
+  <circle cx="256" cy="256" r="231" fill="#ffffff" opacity="0.72" />
+
+  <!-- Intérieur illustré du médaillon -->
+  <g clip-path="url(#medallionClip)">
+    <!-- Ciel aube lumineuse -->
+    <rect x="20" y="20" width="472" height="472" fill="url(#dawnSky)" />
+
+    <!-- Rayons d'aube -->
+    <g opacity="0.85">
+      <polygon points="256,265 185,20 235,20" fill="url(#rayGrad)" />
+      <polygon points="256,265 275,20 330,20" fill="url(#rayGrad)" />
+      <polygon points="256,265 70,70 125,35" fill="url(#rayGrad)" />
+      <polygon points="256,265 390,35 445,70" fill="url(#rayGrad)" />
+      <polygon points="256,265 20,165 45,120" fill="url(#rayGrad)" />
+      <polygon points="256,265 468,120 492,165" fill="url(#rayGrad)" />
+    </g>
+
+    <!-- Halo & Soleil levant -->
+    <circle cx="256" cy="260" r="155" fill="url(#sunHalo)" />
+    <circle cx="256" cy="258" r="56" fill="#fffbeb" />
+    <circle cx="256" cy="258" r="46" fill="#fef08a" />
+
+    <!-- Petits nuages doux -->
+    <g fill="#ffffff" opacity="0.65">
+      <ellipse cx="122" cy="176" rx="44" ry="14" />
+      <ellipse cx="146" cy="170" rx="28" ry="12" />
+      <ellipse cx="386" cy="162" rx="46" ry="13" />
+      <ellipse cx="360" cy="156" rx="26" ry="11" />
+    </g>
+
+    <!-- Collines lointaines -->
+    <path d="M20,305 Q115,235 220,275 Q325,230 492,295 L492,492 L20,492 Z" fill="url(#hillFar)" />
+    <!-- Collines intermédiaires -->
+    <path d="M20,335 Q135,275 256,310 Q385,268 492,332 L492,492 L20,492 Z" fill="url(#hillMid)" />
+    <!-- Collines avant-plan -->
+    <path d="M20,375 Q150,322 256,354 Q375,320 492,372 L492,492 L20,492 Z" fill="url(#hillFront)" />
+
+    <!-- Sentier doré sinueux menant vers le soleil -->
+    <path
+      d="M254,274 C272,290 226,308 242,328 C262,350 202,368 232,402 L292,402 C258,368 302,346 270,322 C248,304 282,288 260,274 Z"
+      fill="url(#goldPath)"
+      opacity="0.96"
+    />
+
+    <!-- Lueur montant de la Bible ouverte -->
+    <ellipse cx="256" cy="365" rx="95" ry="42" fill="#fef08a" opacity="0.55" />
+
+    <!-- Bible ouverte illustrée au premier plan -->
+    <g filter="url(#softShadow)">
+      <!-- Couverture bleu profond + tranche dorée -->
+      <path d="M132,395 C170,376 220,376 256,396 C292,376 342,376 380,395 L370,432 C332,415 288,415 256,434 C224,415 180,415 142,432 Z" fill="url(#bibleCover)" />
+      <!-- Tranche dorée -->
+      <path d="M138,390 C174,370 222,370 256,392 C290,370 338,370 374,390 L368,422 C332,405 288,405 256,425 C224,405 180,405 144,422 Z" fill="#f59e0b" />
+      <!-- Page gauche -->
+      <path d="M144,378 C178,358 224,360 256,385 L256,421 C224,398 178,397 148,414 Z" fill="url(#pageLeft)" />
+      <!-- Page droite -->
+      <path d="M368,378 C334,358 288,360 256,385 L256,421 C288,398 334,397 364,414 Z" fill="url(#pageRight)" />
+      <!-- Pli central + ruban doré -->
+      <line x1="256" y1="385" x2="256" y2="424" stroke="#d97706" stroke-width="3" stroke-linecap="round" />
+      <path d="M251,422 L256,448 L263,438 L269,448 L263,422 Z" fill="#ef4444" />
+      <!-- Lignes stylisées sur les pages -->
+      <g stroke="#d97706" stroke-width="2.6" stroke-linecap="round" opacity="0.4">
+        <path d="M168,382 Q202,374 236,388" fill="none" />
+        <path d="M166,395 Q202,387 236,400" fill="none" />
+        <path d="M344,382 Q310,374 276,388" fill="none" />
+        <path d="M346,395 Q310,387 276,400" fill="none" />
+      </g>
+    </g>
+
+    <!-- Colombe de la Paix volant dans la lumière -->
+    <g transform="translate(256 154)">
+      <path
+        d="M-6,6 C-22,-18 -56,-28 -74,-20 C-56,-4 -40,8 -18,12 C-34,20 -46,24 -58,24 C-38,32 -14,28 4,18 C16,22 30,22 44,15 C34,8 26,4 18,4 C36,-10 54,-24 68,-26 C46,-30 16,-14 -6,6 Z"
+        fill="#ffffff"
+        opacity="0.96"
+      />
+      <circle cx="24" cy="7" r="2.2" fill="#0284c7" />
+    </g>
+
+    <!-- Étincelles lumineuses (étoiles de joie) -->
+    <g fill="#ffffff">
+      <path d="M150,112 L154,122 L164,126 L154,130 L150,140 L146,130 L136,126 L146,122 Z" opacity="0.92" />
+      <path d="M368,108 L371,116 L379,119 L371,122 L368,130 L365,122 L357,119 L365,116 Z" opacity="0.9" />
+      <path d="M192,226 L194,232 L200,234 L194,236 L192,242 L190,236 L184,234 L190,232 Z" opacity="0.85" />
+      <path d="M326,216 L328,222 L334,224 L328,226 L326,232 L324,226 L318,224 L324,222 Z" opacity="0.85" />
+    </g>
+  </g>
+
+  <!-- Reflet brillant supérieur sur le médaillon -->
+  <path
+    d="M84,180 A192,192 0 0,1 428,180 A230,140 0 0,0 84,180 Z"
+    fill="#ffffff"
+    opacity="0.16"
+  />
+</svg>

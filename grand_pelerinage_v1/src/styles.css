@@ -11500,3 +11500,557 @@ body.night-mode .v2-game-card.is-star-locked {
   border-color: rgba(245, 158, 11, 0.45);
   background: linear-gradient(180deg, rgba(120, 53, 15, 0.16), rgba(15, 23, 42, 0.88));
 }
+
+/* =========================================================================
+   V2.7 — ÉCRAN D'OUVERTURE STYLE JEU MOBILE (AUBE DORÉE, VERT & BLEU CIEL)
+   ========================================================================= */
+.welcome-landing-shell.game-splash-shell {
+  position: relative;
+  width: 100%;
+  height: 100dvh;
+  max-height: 100dvh;
+  min-height: 100dvh;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  align-items: center;
+  background: linear-gradient(
+    180deg,
+    #0ea5e9 0%,
+    #38bdf8 26%,
+    #bae6fd 56%,
+    #fef08a 82%,
+    #fde68a 100%
+  );
+  color: #0f2942;
+  padding: env(safe-area-inset-top, 0px) 16px env(safe-area-inset-bottom, 0px);
+  box-sizing: border-box;
+}
+
+.game-splash-backdrop {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+  z-index: 0;
+}
+
+.splash-sun-glow {
+  position: absolute;
+  left: 50%;
+  top: 42%;
+  width: min(82vw, 680px);
+  height: min(82vw, 680px);
+  transform: translate(-50%, -50%);
+  border-radius: 50%;
+  background: radial-gradient(
+    circle,
+    rgba(255, 255, 255, 0.88) 0%,
+    rgba(254, 240, 138, 0.56) 36%,
+    rgba(251, 191, 36, 0.16) 66%,
+    rgba(251, 191, 36, 0) 100%
+  );
+  animation: splashGlowPulse 6s ease-in-out infinite;
+}
+
+.splash-sun-orb {
+  position: absolute;
+  left: 50%;
+  top: 52%;
+  width: 240px;
+  height: 240px;
+  transform: translate(-50%, -50%);
+  border-radius: 50%;
+  background: radial-gradient(circle, #fffbeb 0%, #fef08a 58%, rgba(253, 224, 71, 0) 100%);
+  opacity: 0.72;
+}
+
+.splash-cloud {
+  position: absolute;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.52);
+  filter: blur(2px);
+}
+
+.splash-cloud-1 {
+  top: 13%;
+  left: 8%;
+  width: 148px;
+  height: 36px;
+  animation: splashCloudDrift 18s ease-in-out infinite alternate;
+}
+
+.splash-cloud-2 {
+  top: 19%;
+  right: 7%;
+  width: 175px;
+  height: 40px;
+  animation: splashCloudDrift 22s ease-in-out infinite alternate-reverse;
+}
+
+.splash-sparkle {
+  position: absolute;
+  color: rgba(255, 255, 255, 0.9);
+  font-size: 18px;
+  text-shadow: 0 0 12px rgba(254, 240, 138, 0.95);
+  animation: splashTwinkle 3.4s ease-in-out infinite;
+}
+
+.splash-sparkle.sp-1 {
+  top: 22%;
+  left: 20%;
+  animation-delay: 0s;
+}
+
+.splash-sparkle.sp-2 {
+  top: 16%;
+  right: 22%;
+  font-size: 15px;
+  animation-delay: 1.1s;
+}
+
+.splash-sparkle.sp-3 {
+  top: 38%;
+  right: 14%;
+  font-size: 20px;
+  animation-delay: 2.2s;
+}
+
+.splash-hills-svg {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  width: 100%;
+  height: clamp(140px, 26vh, 250px);
+  display: block;
+}
+
+.splash-hill-far {
+  fill: #34d399;
+  opacity: 0.72;
+}
+
+.splash-hill-mid {
+  fill: #10b981;
+  opacity: 0.88;
+}
+
+.splash-hill-front {
+  fill: #059669;
+}
+
+.game-splash-topbar {
+  position: relative;
+  z-index: 2;
+  width: 100%;
+  max-width: 960px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 12px 4px 4px;
+  flex-shrink: 0;
+}
+
+.splash-top-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.72);
+  backdrop-filter: blur(10px);
+  color: #075985;
+  font-size: 11.5px;
+  font-weight: 700;
+  box-shadow: 0 4px 14px rgba(14, 116, 144, 0.12);
+}
+
+.splash-top-controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.splash-icon-pill,
+.splash-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  border: 1px solid rgba(255, 255, 255, 0.78);
+  background: rgba(255, 255, 255, 0.76);
+  backdrop-filter: blur(10px);
+  color: #0f2942;
+  border-radius: 999px;
+  cursor: pointer;
+  font-weight: 700;
+  font-size: 12px;
+  box-shadow: 0 4px 12px rgba(15, 41, 66, 0.12);
+  transition: transform 0.18s ease, background 0.18s ease;
+}
+
+.splash-icon-pill {
+  padding: 7px 12px;
+}
+
+.splash-icon-btn {
+  width: 38px;
+  height: 38px;
+}
+
+.splash-icon-pill:hover,
+.splash-icon-btn:hover {
+  transform: translateY(-1px);
+  background: rgba(255, 255, 255, 0.94);
+}
+
+.game-splash-center {
+  position: relative;
+  z-index: 2;
+  flex: 1 1 0;
+  min-height: 0;
+  width: 100%;
+  max-width: 520px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  gap: clamp(10px, 2.2vh, 22px);
+  padding: 4px 8px;
+}
+
+.splash-logo-stage {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.splash-logo-halo {
+  position: absolute;
+  width: clamp(185px, 34vh, 275px);
+  height: clamp(185px, 34vh, 275px);
+  border-radius: 50%;
+  background: radial-gradient(
+    circle,
+    rgba(255, 255, 255, 0.9) 0%,
+    rgba(253, 224, 71, 0.45) 48%,
+    rgba(253, 224, 71, 0) 74%
+  );
+  animation: splashGlowPulse 4.5s ease-in-out infinite;
+}
+
+.splash-logo-frame {
+  position: relative;
+  width: clamp(150px, 27vh, 224px);
+  height: clamp(150px, 27vh, 224px);
+  border-radius: 50%;
+  padding: 6px;
+  background: linear-gradient(145deg, #fffbeb 0%, #fde047 50%, #f59e0b 100%);
+  box-shadow:
+    0 18px 40px rgba(15, 41, 66, 0.22),
+    0 0 0 6px rgba(255, 255, 255, 0.45);
+  animation: gameLogoFloat 4.2s ease-in-out infinite;
+  overflow: hidden;
+}
+
+.splash-logo-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  border-radius: 50%;
+  display: block;
+}
+
+.splash-title-block {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+}
+
+.splash-game-title {
+  margin: 0;
+  font-size: clamp(1.75rem, 5.4vw, 2.75rem);
+  font-weight: 900;
+  letter-spacing: -0.02em;
+  line-height: 1.08;
+  color: #0b2540;
+  text-shadow:
+    0 2px 0 rgba(255, 255, 255, 0.85),
+    0 8px 22px rgba(14, 116, 144, 0.18);
+}
+
+.splash-game-subtitle {
+  margin: 0;
+  padding: 4px 14px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.78);
+  color: #047857;
+  font-size: clamp(12px, 2.4vw, 14px);
+  font-weight: 800;
+  box-shadow: 0 3px 10px rgba(4, 120, 87, 0.12);
+}
+
+.splash-verse-whisper {
+  margin: 2px 0 0;
+  max-width: 420px;
+  font-size: clamp(11.5px, 2.2vw, 13px);
+  line-height: 1.38;
+  color: #164e63;
+  font-style: italic;
+  font-weight: 600;
+}
+
+.splash-actions-stack {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  max-width: 320px;
+}
+
+.splash-play-btn {
+  width: 100%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  padding: 15px 28px;
+  border: 2px solid #fef08a;
+  border-radius: 999px;
+  background: linear-gradient(180deg, #22c55e 0%, #15803d 100%);
+  color: #ffffff;
+  font-size: clamp(16px, 3.6vw, 19px);
+  font-weight: 900;
+  letter-spacing: 0.04em;
+  cursor: pointer;
+  box-shadow:
+    0 6px 0 #14532d,
+    0 14px 28px rgba(21, 128, 61, 0.36);
+  transition: transform 0.14s ease, box-shadow 0.14s ease, filter 0.14s ease;
+}
+
+.splash-play-btn:hover {
+  transform: translateY(-2px);
+  filter: brightness(1.05);
+  box-shadow:
+    0 8px 0 #14532d,
+    0 18px 32px rgba(21, 128, 61, 0.42);
+}
+
+.splash-play-btn:active {
+  transform: translateY(3px);
+  box-shadow:
+    0 2px 0 #14532d,
+    0 6px 14px rgba(21, 128, 61, 0.3);
+}
+
+.splash-play-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.22);
+}
+
+.splash-login-btn {
+  width: 100%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 10px 18px;
+  border-radius: 999px;
+  border: 1.5px solid rgba(255, 255, 255, 0.86);
+  background: rgba(255, 255, 255, 0.84);
+  backdrop-filter: blur(10px);
+  color: #0b355c;
+  font-size: 13px;
+  font-weight: 800;
+  cursor: pointer;
+  box-shadow: 0 6px 18px rgba(15, 41, 66, 0.14);
+  transition: transform 0.16s ease, background 0.16s ease;
+}
+
+.splash-login-btn:hover {
+  transform: translateY(-1px);
+  background: #ffffff;
+}
+
+.game-splash-footer {
+  position: relative;
+  z-index: 2;
+  width: 100%;
+  max-width: 960px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  padding: 8px 8px 12px;
+  color: #ecfdf5;
+  font-size: 11.5px;
+  text-align: center;
+  text-shadow: 0 1px 4px rgba(6, 78, 59, 0.55);
+  flex-shrink: 0;
+}
+
+.splash-church-sign strong {
+  color: #ffffff;
+}
+
+.splash-map-mini {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.22);
+  color: #ffffff;
+  text-decoration: none;
+  font-weight: 700;
+  font-size: 11px;
+}
+
+.splash-map-mini:hover {
+  background: rgba(255, 255, 255, 0.34);
+}
+
+/* Mode Nuit Paisible sur l'écran d'ouverture */
+body.night-mode .welcome-landing-shell.game-splash-shell {
+  background: linear-gradient(
+    180deg,
+    #061326 0%,
+    #0c2442 42%,
+    #123659 74%,
+    #0c4a3e 100%
+  );
+  color: #f0f9ff;
+}
+
+body.night-mode .splash-sun-glow {
+  background: radial-gradient(
+    circle,
+    rgba(253, 224, 71, 0.32) 0%,
+    rgba(56, 189, 248, 0.18) 44%,
+    rgba(15, 23, 42, 0) 75%
+  );
+}
+
+body.night-mode .splash-sun-orb {
+  opacity: 0.28;
+}
+
+body.night-mode .splash-cloud {
+  background: rgba(148, 163, 184, 0.16);
+}
+
+body.night-mode .splash-hill-far {
+  fill: #0f4c5c;
+}
+
+body.night-mode .splash-hill-mid {
+  fill: #0d443d;
+}
+
+body.night-mode .splash-hill-front {
+  fill: #08332c;
+}
+
+body.night-mode .splash-top-pill,
+body.night-mode .splash-icon-pill,
+body.night-mode .splash-icon-btn {
+  background: rgba(15, 36, 62, 0.75);
+  border-color: rgba(147, 197, 253, 0.28);
+  color: #e0f2fe;
+}
+
+body.night-mode .splash-game-title {
+  color: #fef9c3;
+  text-shadow: 0 4px 20px rgba(0, 0, 0, 0.55);
+}
+
+body.night-mode .splash-game-subtitle {
+  background: rgba(15, 36, 62, 0.78);
+  color: #6ee7b7;
+}
+
+body.night-mode .splash-verse-whisper {
+  color: #bae6fd;
+}
+
+body.night-mode .splash-login-btn {
+  background: rgba(15, 36, 62, 0.86);
+  border-color: rgba(147, 197, 253, 0.35);
+  color: #e0f2fe;
+}
+
+@keyframes gameLogoFloat {
+  0%, 100% {
+    transform: translateY(0px);
+  }
+  50% {
+    transform: translateY(-7px);
+  }
+}
+
+@keyframes splashGlowPulse {
+  0%, 100% {
+    opacity: 0.85;
+    transform: translate(-50%, -50%) scale(1);
+  }
+  50% {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(1.06);
+  }
+}
+
+@keyframes splashCloudDrift {
+  0% {
+    transform: translateX(0px);
+  }
+  100% {
+    transform: translateX(28px);
+  }
+}
+
+@keyframes splashTwinkle {
+  0%, 100% {
+    opacity: 0.4;
+    transform: scale(0.9);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.15);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .splash-logo-frame,
+  .splash-sun-glow,
+  .splash-logo-halo,
+  .splash-cloud,
+  .splash-sparkle {
+    animation: none !important;
+  }
+}
+
+@media (max-height: 680px) {
+  .splash-logo-frame {
+    width: 132px;
+    height: 132px;
+  }
+  .splash-verse-whisper {
+    display: none;
+  }
+  .splash-play-btn {
+    padding: 12px 22px;
+  }
+}
